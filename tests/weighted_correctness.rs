@@ -486,3 +486,76 @@ fn zero_time_transfers_permissions_and_same_vehicle_continuation() {
     assert_eq!(j.journey.boardings, 1);
     assert!((j.journey.generalized_cost.unwrap() - 50.0 / 3600.0).abs() < 1e-12);
 }
+
+#[test]
+fn shared_lower_bound_models_match_fresh_indexes_and_exhaustive_routes() {
+    let t = table(
+        vec![
+            ("bus", vec![(0, 10, 10), (3, 300, 300)]),
+            ("bus", vec![(0, 20, 20), (1, 50, 50)]),
+            ("rail", vec![(1, 60, 60), (3, 140, 140)]),
+            ("tram", vec![(0, 15, 15), (2, 70, 70), (3, 200, 200)]),
+        ],
+        vec![(1, 2, 5000)],
+    );
+    let floor = Costs {
+        walk_per_hour: 0.3,
+        wait_per_hour: 0.3,
+        other_per_hour: 0.3,
+        ..Costs::default()
+    };
+    for blocks in [false, true] {
+        let search = SearchOptions {
+            transfer_blocks: blocks,
+            ..SearchOptions::default()
+        };
+        let template = CostModel::with_search_options(&t, &floor, search).unwrap();
+        for k in 0..24 {
+            let settings = Costs {
+                walk_per_hour: 0.5 + k as f64 * 0.1,
+                wait_per_hour: 0.3 + (k % 5) as f64,
+                other_per_hour: 0.4 + (k % 3) as f64,
+                modes_per_hour: [("rail".into(), 1.0), ("bus".into(), 0.3 + (k % 7) as f64)].into(),
+                transfer_base: (k % 4) as f64 * 0.03,
+                mode_transfers: vec![ModeTransfer {
+                    from: "bus".into(),
+                    to: "rail".into(),
+                    cost: k as f64 * 0.01,
+                }],
+                ..Costs::default()
+            };
+            let reused = template.with_costs_using_lower_bounds(&settings).unwrap();
+            let fresh = CostModel::with_search_options(&t, &settings, search).unwrap();
+            for departure in [0, 12_000, 22_000] {
+                let q = Query {
+                    departure,
+                    ..query(4)
+                };
+                let a = weighted::route(&t, &q, &reused, &mut Workspace::default()).unwrap();
+                let b = weighted::route(&t, &q, &fresh, &mut Workspace::default()).unwrap();
+                assert_eq!(a.is_some(), b.is_some());
+                if let (Some(a), Some(b)) = (a, b) {
+                    let cost = a.journey.generalized_cost.unwrap();
+                    assert!((cost - b.journey.generalized_cost.unwrap()).abs() < 1e-10);
+                    assert!((cost - brute(&t, &q, &settings).unwrap()).abs() < 1e-10);
+                }
+            }
+        }
+        let cheaper = Costs {
+            walk_per_hour: 0.2,
+            ..floor.clone()
+        };
+        assert!(template.with_costs_using_lower_bounds(&cheaper).is_err());
+        let cheaper = Costs {
+            modes_per_hour: [("bus".into(), 0.1)].into(),
+            ..floor.clone()
+        };
+        assert!(template.with_costs_using_lower_bounds(&cheaper).is_err());
+        let nonzero = Costs {
+            transfer_base: 0.2,
+            ..floor.clone()
+        };
+        let positive = CostModel::with_search_options(&t, &nonzero, search).unwrap();
+        assert!(positive.with_costs_using_lower_bounds(&floor).is_err());
+    }
+}

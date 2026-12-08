@@ -221,3 +221,9 @@ Journeys above three hours or a pre-departure gap above 30 minutes trigger candi
 to 2000 m, within the existing five attempts. Keep coefficients unchanged. A wider candidate set
 can change results. `Policy::legacy()` disables both heuristics. Record this distinction in benchmarks.
 The detailed JNI coordinate entry point adds a truncation flag; preserve the old entry point's ABI.
+
+## Calibration cost templates
+`CostModel::with_costs_using_lower_bounds` shares immutable indexes from a lower-cost
+template using Arc. Require componentwise lower bounds on walking, mode travel and
+effective mode-pair costs; reject cheaper candidates. Waiting remains free in the
+relaxed graph. See docs/calibration_costs.md and preserve exhaustive differential tests.
