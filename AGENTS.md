@@ -227,3 +227,9 @@ The detailed JNI coordinate entry point adds a truncation flag; preserve the old
 template using Arc. Require componentwise lower bounds on walking, mode travel and
 effective mode-pair costs; reject cheaper candidates. Waiting remains free in the
 relaxed graph. See docs/calibration_costs.md and preserve exhaustive differential tests.
+
+## Long-lived workspace memory
+Clear dead sparse frontiers before reuse and release row capacities above 4 KiB.
+Recycle completed weighted-search reconstruction arenas above 8 MiB after results
+own their legs. These are retained-buffer limits, never active-search limits.
+Keep `Workspace::memory_usage` accounting and allocation-retention regressions current.
