@@ -1,7 +1,7 @@
 <!-- Defines the MATSim adapter boundary, build commands, protocol, and ownership contracts. -->
 # MATSim JNI bridge
 
-This crate exposes the weighted router to eqasim-java's `org.eqasim.switzerland.ch_cmdp.rustRouting`.
+This crate exposes the weighted router to eqasim-java's `org.eqasim.switzerland.ch_cmdp.routing.rustRouting`.
 It deliberately contains no alternate routing implementation. The core library keeps its unsafe-code
 ban and has no JNI dependencies. Only this ABI crate declares exported JNI symbols.
 

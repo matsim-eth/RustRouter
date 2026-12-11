@@ -40,7 +40,7 @@ fn routers() -> &'static RwLock<HashMap<i64, Arc<Router>>> {
 
 // SAFETY: These names and system ABI correspond exactly to NativePtRouter's static native methods.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_rustRouting_NativePtRouter_open(
+pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_NativePtRouter_open(
     mut env: JNIEnv,
     _: JClass,
     file: JString,
@@ -117,7 +117,7 @@ fn endpoints(env: &JNIEnv, array: JIntArray) -> Result<Vec<Endpoint>> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_rustRouting_NativePtRouter_route(
+pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_NativePtRouter_route(
     mut env: JNIEnv,
     _: JClass,
     handle: jlong,
@@ -157,7 +157,7 @@ pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_rustRouting_NativePt
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_rustRouting_NativePtRouter_close(
+pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_NativePtRouter_close(
     mut env: JNIEnv,
     _: JClass,
     handle: jlong,
@@ -236,7 +236,7 @@ struct CoordinateSettings {
     egress: Vec<f64>,
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_rustRouting_NativePtRouter_coordinateProtocolVersion(
+pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_NativePtRouter_coordinateProtocolVersion(
     _: JNIEnv,
     _: JClass,
 ) -> jint {
@@ -303,7 +303,7 @@ fn coordinate_call(env: &mut JNIEnv, call: CoordinateCall, detailed: bool) -> jd
 }
 // Legacy coordinate ABI remains unchanged. New clients can request explicit truncation metadata.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_rustRouting_NativePtRouter_routeCoordinates(
+pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_NativePtRouter_routeCoordinates(
     mut env: JNIEnv,
     _: JClass,
     handle: jlong,
@@ -329,14 +329,14 @@ pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_rustRouting_NativePt
     )
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_rustRouting_NativePtRouter_coordinatePolicyVersion(
+pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_NativePtRouter_coordinatePolicyVersion(
     _: JNIEnv,
     _: JClass,
 ) -> jint {
     1
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_rustRouting_NativePtRouter_routeCoordinatesDetailed(
+pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_NativePtRouter_routeCoordinatesDetailed(
     mut env: JNIEnv,
     _: JClass,
     handle: jlong,

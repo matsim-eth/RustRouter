@@ -158,7 +158,7 @@ CPU-heavy validation/builds concurrently with timed scaling passes. The optional
 feature is installed only in application binaries, never in the library, and remains opt-in.
 
 ## MATSim native integration
-The Java adapter lives in eqasim-java's `ch_cmdp.rustRouting` package. It exports the loaded schedule
+The Java adapter lives in eqasim-java's `ch_cmdp.routing.rustRouting` package. It exports the loaded schedule
 after scenario adaptations, asynchronously, using the versioned MMJNI001 binary snapshot. All costs
 come from the actual Eqasim/Raptor parameters after command overrides. The native library shares
 immutable timetable/cost indices and uses one reusable thread-local workspace per Java routing worker.

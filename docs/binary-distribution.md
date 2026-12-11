@@ -86,3 +86,14 @@ Build locally with `python tools/package_release.py` to reproduce the build/test
 Tagged `v*` commits trigger the release workflow; automated publication occurs only after every
 platform passes Rust, Python, Java and installed-wheel tests. A tested host package may also be
 uploaded manually, with its platform and validation scope stated in the release notes.
+
+## MATSim package relocation
+
+The source JNI entry points now target
+`org.eqasim.switzerland.ch_cmdp.routing.rustRouting.NativePtRouter`.
+Use matching newly built JNI libraries with this relocated adapter; the 0.3.0
+release binaries built before this change use the former Java package. The
+standalone `org.multimodalmatsim.router.NativeRouter` API is unchanged.
+Checked-in platform libraries under `native/` identify their source commit and
+SHA-256 in `build.properties`; Windows x64 is execution-tested, while Linux x64
+is cross-compiled for glibc 2.17 and checked for ELF architecture and JNI exports.

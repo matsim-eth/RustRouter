@@ -13,6 +13,6 @@ subprocess.run(["javac","-cp",str(jar),"-d",str(classes),
     str(Path(__file__).parent/"java/CompareMatsimCoordinates.java")],check=True)
 a.output.parent.mkdir(parents=True,exist_ok=True)
 subprocess.run(["java","-Xmx10g","--enable-native-access=ALL-UNNAMED","-cp",os.pathsep.join([str(classes),str(jar)]),
-    "org.eqasim.switzerland.ch_cmdp.rustRouting.CompareMatsimCoordinates",
+    "org.eqasim.switzerland.ch_cmdp.routing.rustRouting.CompareMatsimCoordinates",
     *[str(x.resolve()) for x in [a.config,a.network,a.schedule,a.queries,a.library,a.output]],
     *(["native-only"] if a.native_only else [])],check=True)

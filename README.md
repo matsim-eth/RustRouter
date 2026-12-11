@@ -84,7 +84,7 @@ java -Xmx10g -jar switzerland/target/switzerland.jar --config-path scenario/conf
 
 The Maven profile bundles the host's JNI library. Override
 `-Drust.router.project=/absolute/path/to/MultiModalRouter` for another checkout location.
-The eqasim-java checkout must include the `ch_cmdp.rustRouting` adapter; an arbitrary upstream
+The eqasim-java checkout must include the `ch_cmdp.routing.rustRouting` adapter; an arbitrary upstream
 release may not contain it yet. MATSim workers use direct numeric calls, shared timetable data
 and reusable workspaces. Native preprocessing runs alongside controller setup, and PT itinerary
 caching can wrap the backend. [Supported behavior and restrictions](docs/interop.md#matsim-deployment).

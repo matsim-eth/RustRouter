@@ -1,5 +1,5 @@
 // Measures the MATSim coordinate boundary and transit-leg reconstruction with identical native search data.
-package org.eqasim.switzerland.ch_cmdp.rustRouting;
+package org.eqasim.switzerland.ch_cmdp.routing.rustRouting;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ch.sbb.matsim.config.SwissRailRaptorConfigGroup;

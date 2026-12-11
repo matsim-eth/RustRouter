@@ -46,3 +46,7 @@ Thumbs.db
 /examples/geneva/**/transfers.json
 /examples/geneva/**/profile.json
 /examples/geneva/**/router.toml
+
+# Explicitly distributed JNI libraries; these are deployment inputs, not local build outputs.
+!/native/windows-x86_64/matsim_pt_router.dll
+!/native/linux-x86_64/libmatsim_pt_router.so

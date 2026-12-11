@@ -38,7 +38,7 @@ pub extern "system" fn Java_org_multimodalmatsim_router_NativeRouter_protocolVer
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_rustRouting_NativePtRouter_protocolVersion(
+pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_NativePtRouter_protocolVersion(
     _: JNIEnv,
     _: JClass,
 ) -> jint {

@@ -50,7 +50,7 @@ schedule URLs and automatic coordinate transformations are outside this loader.
 ## Inside an actual simulation
 
 The native snapshot reader and numeric query bridge are under `native/`. The existing
-`org.eqasim.switzerland.ch_cmdp.rustRouting` Java glue in eqasim-java constructs MATSim plan elements,
+`org.eqasim.switzerland.ch_cmdp.routing.rustRouting` Java glue in eqasim-java constructs MATSim plan elements,
 owns controller lifecycle hooks and the itinerary-cache binding. That application-specific glue
 stays in eqasim-java; it calls this repository's bridge from the scenario **after** its adaptations.
 This preserves in-memory scenario changes that re-reading an original config would miss.
