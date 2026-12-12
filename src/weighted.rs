@@ -79,7 +79,48 @@ pub struct Workspace {
     history: SparseRows<History>,
     bounds: crate::search_index::BoundWorkspace,
 }
+/// Allocation diagnostics exclude the shared timetable and immutable cost indexes.
+#[derive(Debug, Clone, Serialize)]
+pub struct WorkspaceMemory {
+    pub frontier_bytes: usize,
+    pub path_bytes: usize,
+    pub auxiliary_bytes: usize,
+    pub total_bytes: usize,
+}
 impl Workspace {
+    /// Retained allocation sizes, useful for profiling long-lived routing workers.
+    pub fn memory_usage(&self) -> WorkspaceMemory {
+        let frontier_bytes = self.previous.allocated_bytes()
+            + self.next.allocated_bytes()
+            + self.ready.allocated_bytes()
+            + self.rides.allocated_bytes()
+            + self.targets.allocated_bytes()
+            + self.history.allocated_bytes();
+        let path_bytes = self.arena.capacity() * size_of::<Path>();
+        let auxiliary_bytes = self.scan.allocated_bytes()
+            + self.temporal.allocated_bytes()
+            + self.bounds.allocated_bytes();
+        WorkspaceMemory {
+            frontier_bytes,
+            path_bytes,
+            auxiliary_bytes,
+            total_bytes: frontier_bytes + path_bytes + auxiliary_bytes,
+        }
+    }
+    fn recycle(&mut self) {
+        self.previous.clear();
+        self.next.clear();
+        self.ready.clear();
+        self.rides.clear();
+        self.history.clear();
+        self.targets.clear();
+        self.arena.clear();
+        // Route reconstruction has finished; large arenas are not reusable results.
+        // Bound retained memory, not active search, so exactness is unchanged.
+        if self.arena.capacity().saturating_mul(size_of::<Path>()) > 8 * 1024 * 1024 {
+            self.arena = Vec::new();
+        }
+    }
     fn reset(&mut self, n: usize, trips: usize) {
         self.previous.reset(n);
         self.next.reset(n);
@@ -181,7 +222,9 @@ pub fn route_with_budget(
     budget: usize,
 ) -> Result<SearchOutcome> {
     let mut reached = false;
-    let mut journey = search(t, q, m, w, budget, &mut reached)?;
+    let result = search(t, q, m, w, budget, &mut reached);
+    w.recycle();
+    let mut journey = result?;
     if let Some(result) = &mut journey {
         result.search_truncated = reached;
     }
@@ -661,6 +704,14 @@ fn search(
 #[cfg(test)]
 mod activation_tests {
     use super::*;
+    #[test]
+    fn oversized_reconstruction_arena_is_released_after_search() {
+        let mut workspace = Workspace::default();
+        workspace.arena.reserve(250_000);
+        assert!(workspace.memory_usage().path_bytes > 8 * 1024 * 1024);
+        workspace.recycle();
+        assert_eq!(workspace.memory_usage().path_bytes, 0);
+    }
     #[test]
     fn boarding_limits_are_outward_rounded_and_keep_zero_rate_and_large_horizon_cases() {
         assert_eq!(departure_limit(10, 2., None, 1., 1000), Some(1000));

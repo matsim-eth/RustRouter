@@ -99,6 +99,10 @@ pub(crate) struct ConnectionScan {
     dense: Option<usize>,
 }
 impl ConnectionScan {
+    pub fn allocated_bytes(&self) -> usize {
+        (self.first.capacity() + self.heap.capacity()) * size_of::<u32>()
+            + self.active.capacity() * size_of::<usize>()
+    }
     pub fn reset(&mut self, trips: usize) {
         for i in self.active.drain(..) {
             self.first[i] = NONE;

@@ -65,6 +65,14 @@ pub(crate) struct BoundWorkspace {
     heap: BinaryHeap<QueueEntry>,
 }
 impl BoundWorkspace {
+    pub fn allocated_bytes(&self) -> usize {
+        self.memo.capacity() * size_of::<Cell<(u32, f64)>>()
+            + self.values.capacity() * size_of::<f64>()
+            + self.settled.capacity() * size_of::<bool>()
+            + self.touched.capacity() * size_of::<usize>()
+            + self.regional_targets.capacity() * size_of::<(usize, f64)>()
+            + self.heap.capacity() * size_of::<QueueEntry>()
+    }
     fn reset(&mut self, n: usize) {
         self.memo.resize_with(n, || Cell::new((0, 0.)));
         self.generation = self.generation.wrapping_add(1);

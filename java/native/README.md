@@ -39,3 +39,12 @@ The production adapter supports static Eqasim scheduled PT costs and teleported 
 rejects unsupported capacity/range/intermodal/chained/mapped passenger behavior. Its intended cost
 model does not emulate SwissRailRaptor's observed double charging of mode-pair penalties. Java owns
 MATSim route reconstruction, walk fallback, fare/subscription evaluation and optional itinerary caching.
+
+## Bounded retained workspaces
+
+After each weighted search, the core clears dead frontier entries and releases
+frontier row buffers above 4 KiB and reconstruction arenas above 8 MiB. These
+limits apply after the journey owns its result; active searches keep their full
+labels and paths. This prevents many long-lived MATSim workers from retaining
+every historical large allocation. `Workspace::memory_usage` reports retained
+allocations for diagnostic tools. The timetable and cost indexes remain shared.
