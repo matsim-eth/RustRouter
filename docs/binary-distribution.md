@@ -95,5 +95,7 @@ Use matching newly built JNI libraries with this relocated adapter; the 0.3.0
 release binaries built before this change use the former Java package. The
 standalone `org.multimodalmatsim.router.NativeRouter` API is unchanged.
 Checked-in platform libraries under `native/` identify their source commit and
-SHA-256 in `build.properties`; Windows x64 is execution-tested, while Linux x64
-is cross-compiled for glibc 2.17 and checked for ELF architecture and JNI exports.
+SHA-256 in `build.properties`. The refreshed Linux library is tested through eqasim's
+JNI integration; the refreshed Windows library is cross-compiled with static unwind
+support and checked for PE exports/imports, but has not been run on Windows. See
+[`native/README.md`](../native/README.md) for exact build commands and validation scope.
