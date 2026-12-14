@@ -221,3 +221,9 @@ Journeys above three hours or a pre-departure gap above 30 minutes trigger candi
 to 2000 m, within the existing five attempts. Keep coefficients unchanged. A wider candidate set
 can change results. `Policy::legacy()` disables both heuristics. Record this distinction in benchmarks.
 The detailed JNI coordinate entry point adds a truncation flag; preserve the old entry point's ABI.
+
+## Long-lived workspace memory
+Clear dead sparse frontiers before reuse and release row capacities above 4 KiB.
+Recycle completed weighted-search reconstruction arenas above 8 MiB after results
+own their legs. These are retained-buffer limits, never active-search limits.
+Keep `Workspace::memory_usage` accounting and allocation-retention regressions current.

@@ -209,26 +209,24 @@ impl Engine {
                 "one work estimate per query is required"
             );
             (crate::batching::Scheduling::EstimatedWork, estimates)
+        } else if self.scheduling == crate::batching::Scheduling::Auto
+            && self.work_estimate_capacity > 0
+        {
+            let keys = crate::work_history::fingerprints(queries);
+            let (hints, hits) = self
+                .work_history
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .snapshot(&keys);
+            let policy = Self::history_policy(hits, queries.len());
+            default = hints;
+            history_keys = Some(keys);
+            history_hits = hits;
+            (policy, default.as_slice())
         } else {
-            if self.scheduling == crate::batching::Scheduling::Auto
-                && self.work_estimate_capacity > 0
-            {
-                let keys = crate::work_history::fingerprints(queries);
-                let (hints, hits) = self
-                    .work_history
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .snapshot(&keys);
-                let policy = Self::history_policy(hits, queries.len());
-                default = hints;
-                history_keys = Some(keys);
-                history_hits = hits;
-                (policy, default.as_slice())
-            } else {
-                let policy = self.batch_policy();
-                default = self.weighted_estimates(queries, policy);
-                (policy, default.as_slice())
-            }
+            let policy = self.batch_policy();
+            default = self.weighted_estimates(queries, policy);
+            (policy, default.as_slice())
         };
         let mut batch =
             crate::batching::profile(&self.pool, queries.len(), policy, estimates, |i| {

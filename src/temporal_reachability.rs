@@ -20,6 +20,16 @@ pub(crate) struct Workspace {
     touched_trips: Vec<usize>,
 }
 impl Workspace {
+    pub fn allocated_bytes(&self) -> usize {
+        (self.latest.capacity() + self.boarding.capacity() + self.access.capacity())
+            * size_of::<Time>()
+            + (self.touched.capacity()
+                + self.touched_access.capacity()
+                + self.touched_boarding.capacity()
+                + self.touched_trips.capacity())
+                * size_of::<usize>()
+            + self.reached.capacity() * size_of::<bool>()
+    }
     fn update(&mut self, stop: usize, time: Time) -> bool {
         if self.latest[stop] == NEVER {
             self.touched.push(stop);
