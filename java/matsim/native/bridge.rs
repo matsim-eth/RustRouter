@@ -1,6 +1,9 @@
 //! Bridges MATSim snapshots and numeric queries to shared immutable native routing data.
 use crate::boundary;
+mod diagnostics;
 mod snapshot;
+use diagnostics::Diagnostics;
+use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, ensure};
 use jni::{
@@ -24,6 +27,7 @@ use std::{
 };
 
 struct Router {
+    diagnostics: Arc<Diagnostics>,
     timetable: Timetable,
     costs: CostModel,
     coordinates: Option<(
@@ -49,7 +53,16 @@ pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_
     boundary(&mut env, |env| {
         let file: String = env.get_string(&file)?.into();
         let costs: String = env.get_string(&costs)?.into();
+        let loading = Instant::now();
+        eprintln!("[RustPT] opening native timetable");
         let timetable = snapshot::read(&file)?;
+        eprintln!(
+            "[RustPT] snapshot ready elapsed_ms={} stops={} trips={} connections={}",
+            loading.elapsed().as_millis(),
+            timetable.stops.len(),
+            timetable.trips.len(),
+            timetable.connections.len()
+        );
         let mut value: serde_json::Value =
             serde_json::from_str(&costs).context("invalid MATSim routing costs")?;
         let search = value
@@ -79,12 +92,18 @@ pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_
         let costs = CostModel::with_search_options(&timetable, &settings, search)?;
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         ensure!(id > 0, "native router handle overflow");
+        eprintln!(
+            "[RustPT] router ready handle={id} elapsed_ms={} coordinates={}",
+            loading.elapsed().as_millis(),
+            coordinates.is_some()
+        );
         routers()
             .write()
             .map_err(|_| anyhow!("router registry poisoned"))?
             .insert(
                 id,
                 Arc::new(Router {
+                    diagnostics: Diagnostics::start(id),
                     timetable,
                     costs,
                     coordinates,
@@ -141,14 +160,16 @@ pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_
             access: endpoints(env, access)?,
             egress: endpoints(env, egress)?,
         };
+        let mut log = router.diagnostics.query();
         let result = WORKSPACE.with(|w| {
-            weighted::route(
-                &router.timetable,
-                &query,
-                &router.costs,
-                &mut w.borrow_mut(),
-            )
+            let mut workspace = w.borrow_mut();
+            let result = weighted::route(&router.timetable, &query, &router.costs, &mut workspace);
+            if log.sample_workspace() {
+                log.workspace(workspace.memory_usage().total_bytes);
+            }
+            result
         })?;
+        log.success(result.is_some());
         let output = encode(result)?;
         let array = env.new_double_array(output.len().try_into()?)?;
         env.set_double_array_region(&array, 0, &output)?;
@@ -164,10 +185,13 @@ pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_
 ) {
     boundary(&mut env, |_| {
         // An in-flight query holds its own Arc; closing cannot free memory under that query.
-        routers()
+        if let Some(router) = routers()
             .write()
             .map_err(|_| anyhow!("router registry poisoned"))?
-            .remove(&handle);
+            .remove(&handle)
+        {
+            router.diagnostics.summary("closed");
+        }
         Ok(())
     });
 }
@@ -275,16 +299,23 @@ fn coordinate_call(env: &mut JNIEnv, call: CoordinateCall, detailed: bool) -> jd
             walk_per_second: c.walk_per_second,
             direct_factor: c.direct_factor,
         };
+        let mut log = router.diagnostics.query();
         let outcome = WORKSPACE.with(|w| {
-            multimodal_matsim_router::coordinate_routing::route(
+            let mut workspace = w.borrow_mut();
+            let outcome = multimodal_matsim_router::coordinate_routing::route(
                 &router.timetable,
                 index,
                 &router.costs,
                 &query,
                 c.policy,
-                &mut w.borrow_mut(),
-            )
+                &mut workspace,
+            );
+            if log.sample_workspace() {
+                log.workspace(workspace.memory_usage().total_bytes);
+            }
+            outcome
         })?;
+        log.success(outcome.journey.is_some());
         let mut output = vec![outcome.attempts as f64];
         if detailed {
             output.push(

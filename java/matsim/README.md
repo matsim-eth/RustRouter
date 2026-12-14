@@ -73,3 +73,20 @@ concurrent workspace reuse with a bus delay that makes the first train
 unreachable, followed by recovery to the original timetable. The Eqasim JNI tests
 exercise real open/query/close and existing Java-router refresh. No native ABI or
 routing-algorithm change is required for schedule replacement.
+
+## Live JNI health logs
+
+The live MATSim bridge writes `[RustPT]` diagnostics to standard error: snapshot
+and index startup timings, a health summary every five minutes while queries
+are active, and a final summary at handle close. Summaries report started,
+completed, active, failed and no-path searches, calls taking at least ten seconds,
+and the longest completed call. Slow/failing calls emit at most one warning per
+handle per five minutes. RAII accounting also records queries that unwind.
+
+Retained workspace memory is sampled every 4096 queries and after slow calls;
+the reported peak is sampled **after** search cleanup, not peak active allocation.
+On Linux, `VmRSS` and `VmHWM` describe the **whole JVM process**, including Java
+and native allocations, and are not native-only memory measurements. These fields
+are omitted on other hosts. Monitoring shares no routing workspaces, adds no
+query pool and changes neither routing bounds nor results. It cannot identify the
+cause of an external node reboot; system logs remain necessary for that.
