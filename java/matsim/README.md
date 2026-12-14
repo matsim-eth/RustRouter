@@ -59,3 +59,17 @@ Continue using the existing `rust-router` Maven profile and `--useRustRouter tru
 package/library name and numeric ABI are unchanged by this folder reorganization. No JSON or inner
 Rust query pool is added to the simulation's hot path. Use the config-loading facade above for
 standalone routing utilities; use the live-scenario adapter for simulation and discrete mode choice.
+
+## Adaptive routing timetable versions
+
+The Eqasim adaptive-schedule module keeps the operating schedule unchanged and
+opens a new MMJNI001 snapshot for each learned routing timetable version. Each
+native handle owns immutable timetable/cost data; queries acquire an Arc before
+leaving the registry lock, so removing a handle cannot invalidate an in-flight
+query. The Java adapter also protects query conversion and version replacement.
+Worker-local search workspaces may survive replacement and must be reset safely
+against the new timetable. `tests/timetable_versions.rs` checks repeated and
+concurrent workspace reuse with a bus delay that makes the first train
+unreachable, followed by recovery to the original timetable. The Eqasim JNI tests
+exercise real open/query/close and existing Java-router refresh. No native ABI or
+routing-algorithm change is required for schedule replacement.
