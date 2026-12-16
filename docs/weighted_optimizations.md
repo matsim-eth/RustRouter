@@ -80,3 +80,23 @@ trips before/after, using 12 workers in both runs. It checks costs, arrival/boar
 actual leg sequences against the original executable, and independently validates all itineraries.
 The comparison retains Raptor's reference-build cost-accounting caveat. These measurements do
 not establish whole-simulation speedup or identical performance on the full Swiss timetable.
+
+## Compact search state and coordinate probes
+
+The weighted engine stores one-based predecessor references. While onboard,
+the label already holds the path before boarding. History entries need only
+arrival, cost, mode and first boarding. They are appended after each complete
+round, when that round's frontier is already nondominated. Fixed transfer
+penalties require just the cheapest onboard state per trip. Dynamic penalties
+retain the full frontier.
+
+The destination memo stores a generation and a downward-rounded f32 estimate
+in eight bytes. Both fresh and cached reads use that rounded estimate. Actual
+costs use f64 and service times remain integer milliseconds. Rounding a lower
+bound down can admit extra work and affect where a limited search stops.
+
+A coordinate probe with an acceptable incumbent continues at the exact
+transfer or connection that triggered the checkpoint. Its work counts toward
+the full budget. A changed endpoint set still starts an independent search.
+The reverse feasibility scan repeats a departure group only if a zero-duration
+segment could propagate reachability within that group.

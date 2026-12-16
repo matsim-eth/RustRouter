@@ -170,7 +170,7 @@ pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_
             result
         })?;
         log.success(result.is_some());
-        let output = encode(result)?;
+        let output = encode(result, &[])?;
         let array = env.new_double_array(output.len().try_into()?)?;
         env.set_double_array_region(&array, 0, &output)?;
         Ok(array.into_raw())
@@ -196,9 +196,11 @@ pub extern "system" fn Java_org_eqasim_switzerland_ch_1cmdp_routing_rustRouting_
     });
 }
 
-fn encode(result: Option<weighted::ResultJourney>) -> Result<Vec<f64>> {
-    // Empty array is an ordinary no-path result, never a Java exception.
-    let mut output = Vec::new();
+fn encode(result: Option<weighted::ResultJourney>, header: &[f64]) -> Result<Vec<f64>> {
+    // Write the optional coordinate header and leg payload in a single allocation.
+    let payload = result.as_ref().map_or(0, |r| 5 + 6 * r.journey.legs.len());
+    let mut output = Vec::with_capacity(header.len() + payload);
+    output.extend_from_slice(header);
     if let Some(result) = result {
         output.extend([
             result
@@ -316,17 +318,9 @@ fn coordinate_call(env: &mut JNIEnv, call: CoordinateCall, detailed: bool) -> jd
             outcome
         })?;
         log.success(outcome.journey.is_some());
-        let mut output = vec![outcome.attempts as f64];
-        if detailed {
-            output.push(
-                if outcome.journey.as_ref().is_some_and(|r| r.search_truncated) {
-                    1.
-                } else {
-                    0.
-                },
-            );
-        }
-        output.extend(encode(outcome.journey)?);
+        let truncated = outcome.journey.as_ref().is_some_and(|r| r.search_truncated);
+        let header = [outcome.attempts as f64, f64::from(truncated)];
+        let output = encode(outcome.journey, &header[..if detailed { 2 } else { 1 }])?;
         let array = env.new_double_array(output.len().try_into()?)?;
         env.set_double_array_region(&array, 0, &output)?;
         Ok(array.into_raw())

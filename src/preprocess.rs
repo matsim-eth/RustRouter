@@ -18,11 +18,18 @@ pub fn prepare(mut raw: RawTimetable, settings: &Preprocessing) -> Result<Timeta
             buffer
         };
     }
+    let segments = raw
+        .trips
+        .iter()
+        .try_fold(0usize, |n, t| {
+            n.checked_add(t.calls.len().saturating_sub(1))
+        })
+        .context("too many connections")?;
     let mut timetable = Timetable {
         coordinates: raw.coordinates,
         stops: raw.stops,
-        trips: Vec::new(),
-        connections: Vec::new(),
+        trips: Vec::with_capacity(raw.trips.len()),
+        connections: Vec::with_capacity(segments),
         walk_offsets: vec![0; n + 1],
         walks: Vec::new(),
         components: (0..n as u32).collect(),
@@ -73,6 +80,7 @@ pub fn prepare(mut raw: RawTimetable, settings: &Preprocessing) -> Result<Timeta
         }
         timetable.trips.push(raw_trip.trip);
     }
+    drop(seen);
     timetable.connections.sort_by_key(|c| (c.departure, c.trip));
     let mut edges = BTreeMap::new();
     for (from, to, duration) in raw

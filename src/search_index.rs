@@ -55,7 +55,7 @@ impl Ord for QueueEntry {
 /// Reused request-local Dijkstra state; computation is included in query timing, never cached by destination.
 #[derive(Default)]
 pub(crate) struct BoundWorkspace {
-    memo: Vec<Cell<(u32, f64)>>,
+    memo: Vec<Cell<(u32, f32)>>,
     generation: u32,
     values: Vec<f64>,
     settled: Vec<bool>,
@@ -66,7 +66,7 @@ pub(crate) struct BoundWorkspace {
 }
 impl BoundWorkspace {
     pub fn allocated_bytes(&self) -> usize {
-        self.memo.capacity() * size_of::<Cell<(u32, f64)>>()
+        self.memo.capacity() * size_of::<Cell<(u32, f32)>>()
             + self.values.capacity() * size_of::<f64>()
             + self.settled.capacity() * size_of::<bool>()
             + self.touched.capacity() * size_of::<usize>()
@@ -141,13 +141,16 @@ impl BoundWorkspace {
         }
         let cached = self.memo[stop as usize].get();
         if cached.0 == self.generation {
-            return cached.1;
+            return f64::from(cached.1);
         }
         let value = regional.map_or(self.limit, |r| {
             self.limit.max(r.lower(stop, &self.regional_targets))
         });
-        self.memo[stop as usize].set((self.generation, value));
-        value
+        // A rounded-down estimate can only weaken pruning. Use the same
+        // value on first and subsequent visits, including after a probe.
+        let cached = crate::regional_bounds::floor(value);
+        self.memo[stop as usize].set((self.generation, cached));
+        f64::from(cached)
     }
 }
 /// Round each nonnegative relaxed operation down, retaining an optimistic floating-point estimate.
@@ -174,8 +177,10 @@ impl SearchIndex {
                 modes[c.from as usize].push(trip_modes[c.trip as usize]);
             }
         }
+        // Deduplicate before allocation to avoid retaining spare capacity on large feeds.
+        times.iter_mut().for_each(Vec::dedup);
         let mut boarding_offsets = Vec::with_capacity(n + 1);
-        let mut boarding_times = Vec::new();
+        let mut boarding_times = Vec::with_capacity(times.iter().map(Vec::len).sum());
         let mut minimum_changes = if options.boarding_index {
             vec![f64::INFINITY; n * rates.len()]
         } else {
@@ -183,7 +188,6 @@ impl SearchIndex {
         };
         for stop in 0..n {
             boarding_offsets.push(boarding_times.len());
-            times[stop].dedup(); // Connections were already sorted by departure time.
             boarding_times.extend_from_slice(&times[stop]);
             modes[stop].sort_unstable();
             modes[stop].dedup();
@@ -197,6 +201,8 @@ impl SearchIndex {
             }
         }
         boarding_offsets.push(boarding_times.len());
+        drop(times);
+        drop(modes);
         let mut transfers = Vec::with_capacity(n + t.walks.len());
         let mut transfer_offsets = Vec::with_capacity(n + 1);
         for (stop, s) in t.stops.iter().enumerate() {

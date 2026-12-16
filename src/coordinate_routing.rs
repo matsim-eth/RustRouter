@@ -133,13 +133,19 @@ pub fn route(
         } else {
             policy.work_budget
         };
-        let mut outcome = weighted::route_with_budget(t, &query, costs, w, budget)?;
-        if budget != policy.work_budget
-            && outcome.budget_reached
-            && outcome.journey.as_ref().is_some_and(|j| !poor(j, policy))
-        {
-            outcome = weighted::route_with_budget(t, &query, costs, w, policy.work_budget)?;
-        }
+        let accept = |journey: &ResultJourney| !poor(journey, policy);
+        let outcome = if budget != policy.work_budget {
+            weighted::route_with_probe(
+                t,
+                &query,
+                costs,
+                w,
+                budget,
+                Some((policy.work_budget, &accept)),
+            )?
+        } else {
+            weighted::route_with_budget(t, &query, costs, w, budget)?
+        };
         incomplete |= outcome.budget_reached;
         if let Some(result) = outcome.journey {
             let take = best.as_ref().is_none_or(|old| {

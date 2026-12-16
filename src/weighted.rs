@@ -11,6 +11,7 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+use std::num::NonZeroUsize;
 
 /// Access or egress walking time to one candidate stop, excluding initial waiting.
 #[derive(Debug, Clone, Serialize, Deserialize, Hash, PartialEq, Eq)]
@@ -47,24 +48,27 @@ struct Label {
     cost: f64, // Includes fixed penalties; dynamic penalties evaluated from first boarding.
     first: Time,
     mode: usize,
-    path: Option<usize>,
+    // One-based arena index lets Rust encode None in the same machine word.
+    path: Option<NonZeroUsize>,
     access: usize,
 }
 #[derive(Clone, Copy)]
 struct Ride {
+    // While onboard, label.path points to the leg before boarding.
     label: Label,
     from: StopId,
     departure: Time,
-    prior: Option<usize>,
 }
 struct Path {
-    prior: Option<usize>,
+    prior: Option<NonZeroUsize>,
     leg: Leg,
 }
 #[derive(Clone, Copy)]
 struct History {
-    label: Label,
-    boardings: usize,
+    time: Time,
+    first: Time,
+    mode: usize,
+    cost: f64,
 }
 #[derive(Default)]
 pub struct Workspace {
@@ -131,19 +135,34 @@ impl Workspace {
         self.targets.reset(n);
         self.scan.reset(trips);
     }
-    fn path(&mut self, prior: Option<usize>, leg: Leg) -> usize {
+    fn path(&mut self, prior: Option<NonZeroUsize>, leg: Leg) -> NonZeroUsize {
         let index = self.arena.len();
         self.arena.push(Path { prior, leg });
-        index
+        NonZeroUsize::new(index + 1).expect("allocated path indices fit in usize")
     }
 }
 /// Sufficient dominance accounts for waiting AND boarding while a vehicle dwells.
-/// Keeping separate last modes preserves every mode-to-mode transfer decision.
+impl From<&Label> for History {
+    fn from(label: &Label) -> Self {
+        Self {
+            time: label.time,
+            cost: label.cost,
+            first: label.first,
+            mode: label.mode,
+        }
+    }
+}
+impl History {
+    /// Keep distinct incoming modes and the first boarding for dynamic transfer costs.
+    fn dominates(self, b: &Label, m: &CostModel) -> bool {
+        self.mode == b.mode
+            && self.time <= b.time
+            && (!m.dynamic || self.first >= b.first)
+            && self.cost + m.max_time_rate * (b.time - self.time) as f64 <= b.cost
+    }
+}
 fn dominates(a: &Label, b: &Label, m: &CostModel) -> bool {
-    a.mode == b.mode
-        && a.time <= b.time
-        && (!m.dynamic || a.first >= b.first)
-        && a.cost + m.max_time_rate * (b.time - a.time) as f64 <= b.cost
+    History::from(a).dominates(b, m)
 }
 fn insert(frontier: &mut Row<Label>, label: Label, m: &CostModel) -> bool {
     if frontier.iter().any(|a| dominates(a, &label, m)) {
@@ -221,8 +240,59 @@ pub fn route_with_budget(
     w: &mut Workspace,
     budget: usize,
 ) -> Result<SearchOutcome> {
-    let mut reached = false;
-    let result = search(t, q, m, w, budget, &mut reached);
+    route_with_probe(t, q, m, w, budget, None)
+}
+
+type Best = (f64, Time, usize, Label, usize);
+type Extension<'a> = (usize, &'a dyn Fn(&ResultJourney) -> bool);
+
+struct Budget<'a> {
+    limit: usize,
+    extension: Option<Extension<'a>>,
+    reached: bool,
+}
+impl Budget<'_> {
+    #[inline]
+    fn stop(&mut self, stats: &Statistics, best: Option<Best>, q: &Query, w: &Workspace) -> bool {
+        if self.limit == 0
+            || stats
+                .connections_scanned
+                .saturating_add(stats.transfers_considered)
+                < self.limit
+        {
+            return false;
+        }
+        // A promising probe continues at the very same transfer or connection.
+        // The larger limit counts work already done; never replay the prefix.
+        if let Some((limit, accept)) = self.extension.take()
+            && let Some(candidate) = best
+            && accept(&reconstruct(q, w, candidate, stats.clone()))
+        {
+            self.limit = limit;
+            return false;
+        }
+        self.reached = true;
+        true
+    }
+}
+
+/// Probe one endpoint set and optionally continue its search with a larger total budget.
+pub(crate) fn route_with_probe(
+    t: &Timetable,
+    q: &Query,
+    m: &CostModel,
+    w: &mut Workspace,
+    limit: usize,
+    extension: Option<Extension<'_>>,
+) -> Result<SearchOutcome> {
+    debug_assert!(extension.is_none_or(|(full, _)| full > limit));
+    let mut budget = Budget {
+        limit,
+        extension,
+        reached: false,
+    };
+    let result = search(t, q, m, w, &mut budget);
+    let reached = budget.reached;
     w.recycle();
     let mut journey = result?;
     if let Some(result) = &mut journey {
@@ -238,8 +308,7 @@ fn search(
     q: &Query,
     m: &CostModel,
     w: &mut Workspace,
-    budget: usize,
-    reached: &mut bool,
+    budget: &mut Budget,
 ) -> Result<Option<ResultJourney>> {
     ensure!(
         m.trip_modes.len() == t.trips.len(),
@@ -325,7 +394,7 @@ fn search(
         }
     }
     let start = t.connections.partition_point(|c| c.departure < q.departure);
-    let mut best: Option<(f64, Time, usize, Label, usize)> = None;
+    let mut best: Option<Best> = None;
     let mut checked_temporal = false;
     'rounds: for round in 1..=q.max_boardings {
         stats.boarding_rounds = round;
@@ -343,13 +412,7 @@ fn search(
                 }
                 let transfers = m.index.transfers(stop);
                 for (position, edge) in transfers.iter().enumerate() {
-                    if budget > 0
-                        && stats
-                            .connections_scanned
-                            .saturating_add(stats.transfers_considered)
-                            >= budget
-                    {
-                        *reached = true;
+                    if budget.stop(&stats, best, q, w) {
                         break 'rounds;
                     }
 
@@ -470,13 +533,7 @@ fn search(
         }
         let mut any = false;
         while let Some(id) = w.scan.next(&m.index.local, t.connections.len()) {
-            if budget > 0
-                && stats
-                    .connections_scanned
-                    .saturating_add(stats.transfers_considered)
-                    >= budget
-            {
-                *reached = true;
+            if budget.stop(&stats, best, q, w) {
                 break 'rounds;
             }
             let c = &t.connections[id];
@@ -506,11 +563,8 @@ fn search(
             if c.arrival > horizon {
                 continue;
             }
-            if !w
-                .bounds
-                .get_regional(c.to, m.index.regional.as_ref())
-                .is_finite()
-            {
+            let lower = w.bounds.get_regional(c.to, m.index.regional.as_ref());
+            if !lower.is_finite() {
                 stats.connections_pruned += 1;
                 w.rides[c.trip as usize].clear();
                 continue;
@@ -518,20 +572,16 @@ fn search(
             let mode = m.trip_modes[c.trip as usize];
             let rate = m.rates[mode];
             let rides = &mut w.rides[c.trip as usize];
-            // Advance existing riders across this connection, charging intervening dwell as in-vehicle time.
-            for ride in rides.iter_mut() {
+            // All riders share this connection's destination bound and incumbent.
+            let too_costly = |cost: f64| {
+                best.as_ref()
+                    .is_some_and(|b| exceeds_bound(cost + lower, b.0))
+            };
+            let before = rides.len();
+            rides.retain_mut(|ride| {
                 ride.label.cost += (c.arrival - ride.label.time) as f64 * rate;
                 ride.label.time = c.arrival;
-            }
-            let before = rides.len();
-            rides.retain(|r| {
-                !cannot_finish(
-                    r.label.cost,
-                    c.to,
-                    best.as_ref().map(|b| b.0),
-                    &w.bounds,
-                    m.index.regional.as_ref(),
-                )
+                !too_costly(ride.label.cost)
             });
             stats.labels_pruned_by_bound += before - rides.len();
             if c.pickup {
@@ -549,13 +599,7 @@ fn search(
                         + (boarding - label.time) as f64 * m.wait
                         + (c.arrival - boarding) as f64 * rate
                         + transfer;
-                    if cannot_finish(
-                        cost,
-                        c.to,
-                        best.as_ref().map(|b| b.0),
-                        &w.bounds,
-                        m.index.regional.as_ref(),
-                    ) {
+                    if too_costly(cost) {
                         stats.labels_pruned_by_bound += 1;
                         continue;
                     }
@@ -570,20 +614,32 @@ fn search(
                             cost,
                             first,
                             mode,
-                            path: None,
+                            path: label.path,
                             access: label.access,
                         },
                         from: c.from,
                         departure: c.departure,
-                        prior: label.path,
                     };
+                    // With fixed penalties only one cheapest onboard state can survive.
+                    // Retain the first on ties and avoid Vec's four-element initial allocation.
+                    if !m.dynamic {
+                        if let Some(current) = rides.first_mut() {
+                            if cost < current.label.cost {
+                                *current = ride;
+                            }
+                        } else {
+                            rides.reserve_exact(1);
+                            rides.push(ride);
+                        }
+                        continue;
+                    }
                     if rides
                         .iter()
-                        .any(|r| (!m.dynamic || r.label.first >= first) && r.label.cost <= cost)
+                        .any(|r| r.label.first >= first && r.label.cost <= cost)
                     {
                         continue;
                     }
-                    rides.retain(|r| (m.dynamic && first < r.label.first) || cost > r.label.cost);
+                    rides.retain(|r| first < r.label.first || cost > r.label.cost);
                     rides.push(ride);
                 }
             }
@@ -599,7 +655,7 @@ fn search(
                 if m.search.cross_round_dominance
                     && w.history[c.to as usize]
                         .iter()
-                        .any(|a| a.boardings < round && dominates(&a.label, &label, m))
+                        .any(|a| a.dominates(&label, m))
                 {
                     stats.labels_pruned_by_history += 1;
                     continue;
@@ -612,7 +668,7 @@ fn search(
                     continue;
                 }
                 label.path = Some(w.path(
-                    ride.prior,
+                    ride.label.path,
                     Leg::Transit {
                         trip: c.trip,
                         from: ride.from,
@@ -658,34 +714,32 @@ fn search(
             break;
         }
         if m.search.cross_round_dominance {
-            // Only completed earlier rounds may dominate the next round. Never remove a history
-            // entry using more boardings: its smaller boarding budget remains relevant.
-            for position in 0..w.next.active.len() {
-                let stop = w.next.active[position];
-                for label in &w.next[stop] {
-                    let history = &mut w.history[stop];
-                    history.retain(|b| b.boardings < round || !dominates(label, &b.label, m));
-                    history.push(History {
-                        label: *label,
-                        boardings: round,
-                    });
-                }
+            // History is read only in subsequent rounds. Each completed frontier
+            // is already nondominated, and later rounds cannot evict earlier labels.
+            for &stop in &w.next.active {
+                w.history[stop].extend(w.next[stop].iter().map(History::from));
             }
         }
         std::mem::swap(&mut w.previous, &mut w.next);
     }
-    let Some((cost, arrival, boardings, label, egress)) = best else {
-        return Ok(None);
-    };
-    let mut legs = Vec::new();
+    Ok(best.map(|candidate| reconstruct(q, w, candidate, stats)))
+}
+
+fn reconstruct(
+    q: &Query,
+    w: &Workspace,
+    (cost, arrival, boardings, label, egress): Best,
+    mut stats: Statistics,
+) -> ResultJourney {
+    let mut legs = Vec::with_capacity(2 * boardings);
     let mut cursor = label.path;
     while let Some(i) = cursor {
-        legs.push(w.arena[i].leg.clone());
-        cursor = w.arena[i].prior;
+        legs.push(w.arena[i.get() - 1].leg.clone());
+        cursor = w.arena[i.get() - 1].prior;
     }
     legs.reverse();
     stats.path_nodes = w.arena.len();
-    Ok(Some(ResultJourney {
+    ResultJourney {
         search_truncated: false,
         journey: Journey {
             departure: q.departure,
@@ -698,16 +752,124 @@ fn search(
         },
         access: q.access[label.access].clone(),
         egress: q.egress[egress].clone(),
-    }))
+    }
 }
 
 #[cfg(test)]
 mod activation_tests {
     use super::*;
     #[test]
+    fn a_probe_can_resume_at_both_kinds_of_checkpoint() {
+        use crate::{config::Preprocessing, cost::Costs, preprocess};
+        let trips = [(0, 1, 0, 100), (0, 1, 1, 80), (1, 2, 120, 200)]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (from, to, start, end))| RawTrip {
+                trip: Trip {
+                    id: i.to_string(),
+                    line: String::new(),
+                    route: String::new(),
+                    departure: String::new(),
+                    mode: "bus".into(),
+                },
+                calls: [(from, start), (to, end)]
+                    .into_iter()
+                    .map(|(stop, time)| Call {
+                        stop,
+                        arrival: time,
+                        departure: time,
+                        pickup: true,
+                        dropoff: true,
+                    })
+                    .collect(),
+            })
+            .collect();
+        let stops = (0..3)
+            .map(|i| Stop {
+                id: i.to_string(),
+                name: String::new(),
+                x: i as f64,
+                y: 0.,
+                transfer_buffer: 0,
+            })
+            .collect();
+        let t = preprocess::prepare(
+            RawTimetable {
+                coordinates: Coordinates::ProjectedMeters,
+                stops,
+                trips,
+                footpaths: vec![],
+            },
+            &Preprocessing {
+                walking_radius_m: 0.,
+                default_transfer_seconds: 0.,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let model = CostModel::new(&t, &Costs::default()).unwrap();
+        let mut w = Workspace::default();
+        let q = Query {
+            departure: 0,
+            max_boardings: 2,
+            max_duration: 1000,
+            access: vec![Endpoint {
+                stop: 0,
+                duration: 0,
+            }],
+            egress: vec![Endpoint {
+                stop: 1,
+                duration: 0,
+            }],
+        };
+        let reference = route_with_budget(&t, &q, &model, &mut w, 100)
+            .unwrap()
+            .journey
+            .unwrap();
+        for limit in [1, 2] {
+            let calls = std::cell::Cell::new(0);
+            let extended = route_with_probe(
+                &t,
+                &q,
+                &model,
+                &mut w,
+                limit,
+                Some((100, &|_| {
+                    calls.set(calls.get() + 1);
+                    true
+                })),
+            )
+            .unwrap();
+            assert_eq!(calls.get(), 1);
+            assert!(!extended.budget_reached);
+            assert_eq!(
+                serde_json::to_value(extended.journey.unwrap()).unwrap(),
+                serde_json::to_value(&reference).unwrap()
+            );
+        }
+        let early = route_with_probe(&t, &q, &model, &mut w, 1, Some((100, &|_| false))).unwrap();
+        assert!(early.budget_reached);
+        assert_eq!(early.journey.unwrap().journey.arrival, 100);
+        assert_eq!(reference.journey.arrival, 80);
+        let limited = route_with_probe(&t, &q, &model, &mut w, 1, Some((2, &|_| true))).unwrap();
+        assert!(limited.budget_reached);
+        assert_eq!(
+            limited
+                .journey
+                .unwrap()
+                .journey
+                .statistics
+                .connections_scanned,
+            2
+        );
+    }
+
+    #[test]
     fn oversized_reconstruction_arena_is_released_after_search() {
         let mut workspace = Workspace::default();
-        workspace.arena.reserve(250_000);
+        workspace
+            .arena
+            .reserve(8 * 1024 * 1024 / size_of::<Path>() + 1);
         assert!(workspace.memory_usage().path_bytes > 8 * 1024 * 1024);
         workspace.recycle();
         assert_eq!(workspace.memory_usage().path_bytes, 0);

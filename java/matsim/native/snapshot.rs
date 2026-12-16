@@ -56,7 +56,7 @@ fn decode(input: &mut impl Read) -> Result<Timetable> {
             (2..=1_000_000).contains(&count),
             "invalid snapshot call count"
         );
-        let mut calls = Vec::new();
+        let mut calls = Vec::with_capacity(count as usize);
         for _ in 0..count {
             let stop = integer(input)?;
             let arrival = integer(input)?;

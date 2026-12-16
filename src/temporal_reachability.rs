@@ -100,9 +100,13 @@ impl Workspace {
             while begin > start && t.connections[begin - 1].departure == time {
                 begin -= 1;
             }
+            // Only a zero-duration connection can reach a newly marked stop
+            // in this departure group or precede a newly reached ride in it.
+            let mut repeat = false;
             loop {
                 let mut changed = false;
                 for c in &t.connections[begin..end] {
+                    repeat |= c.arrival == time;
                     let latest = self.latest[c.to as usize];
                     if self.reached[c.trip as usize]
                         || (c.dropoff && latest != NEVER && c.arrival <= latest)
@@ -126,7 +130,7 @@ impl Workspace {
                         }
                     }
                 }
-                if !changed {
+                if !repeat || !changed {
                     break;
                 }
             }

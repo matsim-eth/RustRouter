@@ -234,7 +234,7 @@ fn down(v: f64) -> f64 {
         v
     }
 }
-fn floor(v: f64) -> f32 {
+pub(crate) fn floor(v: f64) -> f32 {
     let f = v as f32;
     if v.is_finite() && f as f64 > v {
         f.next_down()
