@@ -228,6 +228,13 @@ Recycle completed weighted-search reconstruction arenas above 8 MiB after result
 own their legs. These are retained-buffer limits, never active-search limits.
 Keep `Workspace::memory_usage` accounting and allocation-retention regressions current.
 
+## Calibration cost reuse
+`CostModel::with_costs_using_lower_bounds` shares immutable search indexes built
+at the calibration's coefficient lower bounds. Reject candidates below those
+bounds; route labels and dominance must always use the candidate's actual costs.
+Keep differential tests against fresh indexes and exhaustive routing. This API
+must not change normal engine costs, the JNI entry points, or workspace limits.
+
 ## Native coordinate streams
 Client API 3 adds the C coordinate ABI 1 and Python `coordinate_batches` API.
 Keep JSON protocol 1 and existing JNI entry points compatible. Binary structs

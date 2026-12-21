@@ -2,7 +2,7 @@
 use crate::{model::Timetable, time::Time};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// Independent exact accelerations; disabling them provides a reference search for differential tests.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -149,13 +149,14 @@ impl Costs {
 
 /// Immutable compiled coefficients shared by every query worker.
 pub struct CostModel {
-    pub(crate) index: crate::search_index::SearchIndex,
+    pub(crate) index: Arc<crate::search_index::SearchIndex>,
     pub(crate) search: SearchOptions,
     pub(crate) walk: f64,
     pub(crate) wait: f64,
     pub(crate) max_time_rate: f64,
     pub(crate) min_time_rate: f64,
-    pub(crate) trip_modes: Vec<usize>,
+    pub(crate) trip_modes: Arc<[usize]>,
+    mode_names: Arc<[String]>,
     pub(crate) rates: Vec<f64>,
     pub(crate) transfers: Vec<f64>,
     pub(crate) dynamic: bool,
@@ -217,14 +218,100 @@ impl CostModel {
             &transfers,
             &search,
         );
+        let mut mode_names = vec![String::new(); modes.len()];
+        for (name, index) in modes {
+            mode_names[index] = name;
+        }
         Ok(Self {
-            index,
+            index: Arc::new(index),
             search,
             walk,
             wait,
             max_time_rate: rates.iter().copied().fold(wait, f64::max),
             min_time_rate: rates.iter().copied().fold(wait.min(walk), f64::min),
-            trip_modes,
+            trip_modes: trip_modes.into(),
+            mode_names: mode_names.into(),
+            rates,
+            transfers,
+            dynamic: settings.transfer_per_travel_hour > 0.0,
+            settings: settings.clone(),
+        })
+    }
+    /// Compile new costs while sharing this model's optimistic search indexes.
+    ///
+    /// The template's walking, per-mode travel and effective mode-pair transfer
+    /// costs must be componentwise lower bounds on the requested costs. Free
+    /// waiting in the relaxed graph makes its waiting coefficient irrelevant.
+    /// Every path potential and transfer/boarding minimum therefore remains
+    /// admissible. Actual route costs and dominance use the new coefficients.
+    ///
+    /// This creates no timetable/index copies and does not mutate the template;
+    /// different candidate models may be queried concurrently against the same
+    /// timetable used to construct the template. Cheaper costs are rejected.
+    pub fn with_costs_using_lower_bounds(&self, settings: &Costs) -> Result<Self> {
+        settings.validate()?;
+        let walk = settings.walk_per_hour / 3_600_000.0;
+        let wait = settings.wait_per_hour / 3_600_000.0;
+        let rates: Vec<_> = self
+            .mode_names
+            .iter()
+            .map(|name| {
+                settings
+                    .modes_per_hour
+                    .get(name)
+                    .copied()
+                    .unwrap_or(settings.other_per_hour)
+                    / 3_600_000.0
+            })
+            .collect();
+        let modes: BTreeMap<_, _> = self
+            .mode_names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (name.as_str(), index))
+            .collect();
+        let mut transfers = vec![
+            settings
+                .transfer_base
+                .clamp(settings.transfer_min, settings.transfer_max);
+            rates.len() * rates.len()
+        ];
+        for penalty in &settings.mode_transfers {
+            if let (Some(&from), Some(&to)) = (
+                modes.get(penalty.from.as_str()),
+                modes.get(penalty.to.as_str()),
+            ) {
+                transfers[from * rates.len() + to] = (settings.transfer_base + penalty.cost)
+                    .clamp(settings.transfer_min, settings.transfer_max);
+            }
+        }
+        ensure!(
+            walk >= self.walk,
+            "walking cost is below the shared index lower bound"
+        );
+        ensure!(
+            rates
+                .iter()
+                .zip(&self.rates)
+                .all(|(new, floor)| new >= floor),
+            "in-vehicle cost is below a shared index lower bound"
+        );
+        ensure!(
+            transfers
+                .iter()
+                .zip(&self.transfers)
+                .all(|(new, floor)| new >= floor),
+            "transfer cost is below a shared index lower bound"
+        );
+        Ok(Self {
+            index: Arc::clone(&self.index),
+            search: self.search,
+            trip_modes: Arc::clone(&self.trip_modes),
+            mode_names: Arc::clone(&self.mode_names),
+            walk,
+            wait,
+            max_time_rate: rates.iter().copied().fold(wait, f64::max),
+            min_time_rate: rates.iter().copied().fold(wait.min(walk), f64::min),
             rates,
             transfers,
             dynamic: settings.transfer_per_travel_hour > 0.0,
