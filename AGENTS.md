@@ -20,6 +20,7 @@ Never put transport-protocol concerns into the routing algorithm. The core still
 All scheduled routing modules below live in `src/pt`. The separate `src/car` module implements link-state CCH.
 Preserve the departure-bin convention, origin-link history, all destination history states,
 immutable topology across metric changes and the history-Dijkstra differential test.
+Borrow existing host rows during construction. Keep the physical network and ID maps outside the CCH.
 See [car routing](docs/car.md). Preserve legacy Rust re-exports and Python aliases. The shared native
 `pt::Router` owns client input resolution, stop metadata and the engine. Application protocol
 and process-wide handles remain in the bridge. Native hosts can supply their own Rayon pool.

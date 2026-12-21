@@ -10,22 +10,24 @@ use anyhow::{Result, ensure};
 struct Label {
     cost: [u64; 2],
     prev: [u32; 2],
-    seen: bool,
 }
 
 const EMPTY: Label = Label {
     cost: [INF; 2],
     prev: [NONE; 2],
-    seen: false,
 };
 
 /// Keep one reusable workspace per worker. Only ancestors touched by a query are reset.
 #[derive(Default)]
 pub struct Workspace {
+    // Just one dense u32 per state. Costs and predecessors exist only for the
+    // ancestor chains in this query, typically a small fraction of the graph.
+    slot: Vec<u32>,
     labels: Vec<Label>,
     order: Vec<u32>,
     path: Vec<u32>,
     stack: Vec<(u32, u32)>,
+    unpacked: Vec<u32>,
 }
 
 /// Read-only view of one customized departure bin. Safe to share across workers.
@@ -35,14 +37,24 @@ pub struct Prepared<'a> {
 }
 
 impl Workspace {
-    fn seed(&mut self, t: &Topology, mut v: u32, side: usize) {
-        self.labels[v as usize].cost[side] = 0;
-        while !self.labels[v as usize].seen {
-            self.labels[v as usize].seen = true;
+    fn reset(&mut self, states: usize) {
+        for v in self.order.drain(..) {
+            self.slot[v as usize] = NONE;
+        }
+        self.slot.resize(states, NONE);
+        self.labels.clear();
+    }
+
+    fn seed(&mut self, t: &Topology, start: u32, side: usize) {
+        let mut v = start;
+        while self.slot[v as usize] == NONE {
+            self.slot[v as usize] = self.labels.len() as u32;
+            self.labels.push(EMPTY);
             self.order.push(v);
             let Some(first) = t.row(v).next() else { break };
             v = t.head[first];
         }
+        self.labels[self.slot[start as usize] as usize].cost[side] = 0;
     }
 }
 
@@ -60,10 +72,7 @@ impl Prepared<'_> {
                 travel_us: 0,
             }));
         }
-        for v in w.order.drain(..) {
-            w.labels[v as usize] = EMPTY;
-        }
-        w.labels.resize(t.link.len(), EMPTY);
+        w.reset(t.link.len());
         w.seed(t, t.rank[from as usize], 0);
         w.seed(t, t.rank[to as usize], 1);
         if let Some(copies) = t.extra.get(&to) {
@@ -76,7 +85,7 @@ impl Prepared<'_> {
         w.order.sort_unstable();
         let (mut best, mut meet) = (INF, NONE);
         for &v in &w.order {
-            let d = w.labels[v as usize].cost;
+            let d = w.labels[w.slot[v as usize] as usize].cost;
             let sum = d[0].saturating_add(d[1]);
             if sum < best {
                 best = sum;
@@ -85,9 +94,10 @@ impl Prepared<'_> {
             if d[0] >= best && d[1] >= best {
                 continue;
             }
-            for e in t.row(v) {
-                let next = &mut w.labels[t.head[e] as usize];
-                let weights = self.edges[e].cost;
+            let row = t.row(v);
+            for (&head, edge) in t.head[row.clone()].iter().zip(&self.edges[row]) {
+                let next = &mut w.labels[w.slot[head as usize] as usize];
+                let weights = edge.cost;
                 for side in 0..2 {
                     let cand = d[side].saturating_add(weights[side]);
                     if cand < best && cand < next.cost[side] {
@@ -104,15 +114,18 @@ impl Prepared<'_> {
         let mut x = meet;
         while x != NONE {
             w.path.push(x);
-            x = w.labels[x as usize].prev[0];
+            x = w.labels[w.slot[x as usize] as usize].prev[0];
         }
         w.path.reverse();
-        x = w.labels[meet as usize].prev[1];
+        x = w.labels[w.slot[meet as usize] as usize].prev[1];
         while x != NONE {
             w.path.push(x);
-            x = w.labels[x as usize].prev[1];
+            x = w.labels[w.slot[x as usize] as usize].prev[1];
         }
-        let mut links = Vec::with_capacity(w.path.len());
+        // The shortcut count is a poor estimate of the physical length. Grow a
+        // reusable buffer and give each batch result exactly its path length.
+        let links = &mut w.unpacked;
+        links.clear();
         links.push(from);
         for pair in w.path.windows(2) {
             w.stack.push((pair[0], pair[1]));
@@ -129,7 +142,7 @@ impl Prepared<'_> {
         }
         debug_assert_eq!(links.last(), Some(&to));
         Ok(Some(Route {
-            links,
+            links: links.clone(),
             travel_us: best,
         }))
     }

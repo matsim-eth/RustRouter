@@ -11,15 +11,16 @@ pub(super) fn ticks(seconds: f32) -> u64 {
     (f64::from(seconds) * 1_000_000.).round().max(1.) as u64
 }
 
-pub(super) fn customize(t: &Topology, seconds: &[f32]) -> Vec<Edge> {
+pub(super) fn customize(t: &Topology, seconds: &[f32], edges: &mut Vec<Edge>) {
     let base: Vec<_> = seconds.iter().copied().map(ticks).collect();
-    let mut edges = vec![
+    edges.clear();
+    edges.resize(
+        t.head.len(),
         Edge {
             cost: [INF; 2],
-            via: [NONE; 2]
-        };
-        t.head.len()
-    ];
+            via: [NONE; 2],
+        },
+    );
     for low in 0..t.link.len() {
         for e in t.row(low as u32) {
             let high = t.head[e] as usize;
@@ -59,5 +60,4 @@ pub(super) fn customize(t: &Topology, seconds: &[f32]) -> Vec<Edge> {
             }
         }
     }
-    edges
 }

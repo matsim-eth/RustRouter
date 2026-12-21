@@ -89,13 +89,26 @@ thread_local! {static SCRATCH:RefCell<Workspace>=RefCell::default();}
 impl Router {
     /// Compile topology once. Prohibitions include the incoming link followed by every banned successor.
     pub fn new(links: &[Link], prohibited: &[Vec<u32>], bins: TimeBins) -> Result<Self> {
+        Self::from_rows(links, prohibited, bins, |row| *row)
+    }
+
+    /// Build directly from a host's dense link slice. Row positions become the physical IDs.
+    /// The projection must be stable throughout construction. It returns one small value at a
+    /// time, so the builder needs neither a second link array nor a reference to the host
+    /// after construction. The free-flow column is the only retained road input.
+    pub fn from_rows<T>(
+        rows: &[T],
+        prohibited: &[Vec<u32>],
+        bins: TimeBins,
+        project: impl Fn(&T) -> Link,
+    ) -> Result<Self> {
         bins.validate()?;
-        let graph =
-            topology::Topology::build(turns::Graph::build(links, prohibited)?, links.len())?;
+        let movements = turns::Graph::build(rows.len(), |i| project(&rows[i]), prohibited)?;
+        let graph = topology::Topology::build(movements, rows.len())?;
         let router = Self {
             graph,
             bins,
-            free: links.iter().map(|l| l.free_flow_s).collect(),
+            free: rows.iter().map(|row| project(row).free_flow_s).collect(),
             columns: BTreeMap::new(),
             active: None,
         };
@@ -164,7 +177,9 @@ impl Router {
         ensure!(bin < self.bins.count(), "unknown time bin {bin}");
         let key = self.columns.contains_key(&bin).then_some(bin);
         if self.active.as_ref().is_none_or(|(k, _)| *k != key) {
-            let edges = metric::customize(&self.graph, self.weights(bin)?);
+            // Move out the old scratch first. Two full shortcut metrics must never coexist.
+            let mut edges = self.active.take().map(|(_, e)| e).unwrap_or_default();
+            metric::customize(&self.graph, self.weights(bin)?, &mut edges);
             self.active = Some((key, edges));
         }
         Ok(Prepared {

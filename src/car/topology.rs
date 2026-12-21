@@ -32,9 +32,9 @@ impl Topology {
                 .expect("missing fill edge")
     }
     pub fn build(graph: Graph, links: usize) -> Result<Self> {
-        let n = graph.next.len();
+        let n = graph.physical.len();
         let mut adj = vec![Vec::new(); n];
-        for (v, row) in graph.next.iter().enumerate() {
+        for (v, row) in graph.rows().enumerate() {
             for &w in row {
                 adj[v].push(w);
                 adj[w as usize].push(v as u32);
@@ -92,6 +92,9 @@ impl Topology {
         }
         ensure!(order.len() == n, "incomplete CCH ordering");
         drop(adj);
+        drop(heap);
+        drop(marks);
+        head.shrink_to_fit();
         let mut link = Vec::with_capacity(n);
         let mut extra = HashMap::<u32, Vec<u32>>::new();
         for (i, &v) in order.iter().enumerate() {
@@ -114,7 +117,7 @@ impl Topology {
             rank,
             extra,
         };
-        for (v, row) in graph.next.iter().enumerate() {
+        for (v, row) in graph.rows().enumerate() {
             let a = cch.rank[v];
             for &w in row {
                 let b = cch.rank[w as usize];

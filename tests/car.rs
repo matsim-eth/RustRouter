@@ -245,3 +245,38 @@ fn matsim_car_filter_and_sequence_history() {
     assert!(view.route(3, 0, &mut w).unwrap().is_none());
     assert!(view.route(0, 4, &mut w).is_err());
 }
+
+#[test]
+fn router_outlives_borrowed_host_rows_and_restrictions() {
+    // No Clone, no link names, no MATSim file. Destroy the host input before
+    // asking for a single route or customizing the second metric.
+    struct Road(u32, u32, f32, f32);
+    let mut router = {
+        let roads = vec![
+            Road(10, 20, 90., 10.),
+            Road(20, 30, 10., 10.),
+            Road(20, 30, 20., 10.),
+            Road(30, 40, 30., 10.),
+            Road(20, 30, 50., 10.),
+        ];
+        let rules = vec![vec![0, 1, 3]];
+        Router::from_rows(&roads, &rules, TimeBins::default(), |r| {
+            link(r.0, r.1, r.2 / r.3)
+        })
+        .unwrap()
+    };
+    assert_eq!(router.weights(0).unwrap(), &[9., 1., 2., 3., 5.]);
+    assert!(std::ptr::eq(
+        router.weights(0).unwrap(),
+        router.weights(48).unwrap()
+    ));
+    router.set_weight(48, 2, 10.).unwrap();
+    let mut w = Workspace::default();
+    for (bin, via, seconds) in [(0, 2, 5), (48, 4, 8), (0, 2, 5)] {
+        let view = router.prepare(bin).unwrap();
+        let path = view.route(0, 3, &mut w).unwrap().unwrap();
+        assert_eq!(path.links, [0, via, 3]);
+        assert_eq!(path.travel_us, seconds * 1_000_000);
+        assert_eq!(view.route(1, 3, &mut w).unwrap().unwrap().links, [1, 3]);
+    }
+}

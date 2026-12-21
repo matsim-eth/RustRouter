@@ -62,7 +62,8 @@ fn main() -> Result<()> {
     )?;
     let loaded = started.elapsed();
     let started = Instant::now();
-    let mut router = net.router(cfg.travel_time)?;
+    let restrictions = net.prohibited.len();
+    let (mut router, net) = net.into_router(cfg.travel_time)?;
     let built = started.elapsed();
     for w in cfg.weight {
         router.set_weight(w.bin, net.id(&w.link)?, w.seconds)?;
@@ -92,13 +93,13 @@ fn main() -> Result<()> {
             let (states, edges) = router.size();
             println!(
                 "links={} restrictions={} states={states} arcs={edges} load={loaded:?} topology={built:?} customize={customized:?}",
-                net.links.len(),
-                net.prohibited.len()
+                net.names.len(),
+                restrictions
             );
             let mut rng = 1u64;
             let mut draw = || {
                 rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
-                (rng >> 32) as u32 % net.links.len() as u32
+                (rng >> 32) as u32 % net.names.len() as u32
             };
             let requests: Vec<_> = (0..queries)
                 .map(|_| Request {

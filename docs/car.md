@@ -29,7 +29,19 @@ router.set_weight(bin, network.id("signal")?, 12.0)?;
 let updated = router.batch(&[q])?;
 ```
 
-Hosts with dense data can call `Router::new` with link rows and prohibited link sequences. For a complete bin, clone `weights(bin)?` to a vector, edit the column and call `set_weights`. A replacement is checked before publication. Rust's exclusive mutable borrow prevents changes during a query. `prepare(bin)` returns a read-only view that accepts a reusable `Workspace` per worker. `batch` groups requests by effective cost column, shares that view within a group and restores request order. It runs in the caller's Rayon pool. Missing paths yield `None`. Unknown link IDs and invalid weights fail validation.
+For an existing scenario, build directly from the host's rows. The adapter supplies one link value at a time. Construction borrows the slice and the numeric turn rules. It keeps the CCH and the free-flow weights after the borrow ends. Neither the external ID table nor an array of projected road links is needed by the router.
+
+```rust
+let router = Router::from_rows(&scenario.links, rules, bins, |road| Link {
+    from: road.from.0,
+    to: road.to.0,
+    free_flow_s: road.length_m / road.speed_mps,
+})?;
+```
+
+`Router::new` accepts a caller that already owns a slice of `Link`. `Network::into_router` consumes a standalone MATSim import and returns the router with a separate external ID lookup. This releases physical links and turn sequences before the first query. `Network::router` remains available when the host needs the original network.
+
+For a complete bin, clone `weights(bin)?` to a vector, edit the column and call `set_weights`. A replacement is checked before publication. Rust's exclusive mutable borrow prevents changes during a query. `prepare(bin)` returns a read-only view that accepts a reusable `Workspace` per worker. `batch` groups requests by effective cost column, shares that view within a group and restores request order. It runs in the caller's Rayon pool. Missing paths yield `None`. Unknown link IDs and invalid weights fail validation.
 
 ## Python
 
@@ -61,4 +73,4 @@ A deterministic minimum-degree order eliminates the undirected support graph. Ea
 
 Every higher neighbor is an ancestor in the elimination tree because higher neighbors form a clique. The query scans the union of source and target ancestor chains in increasing rank. It minimizes the sum of the forward and backward distances and expands the witnesses iteratively to physical links. Strict improvements keep the first equal-cost choice. Results are exact for the quantized departure snapshot.
 
-The router stores one free-flow column and one additional column per edited bin. One active shortcut metric is cached. Grouping requests by bin prevents repeated customization for alternating timestamps. Preprocessing is serial and fill depends on graph structure. Large dense junctions or weak separators can increase memory and triangle work. The tests compare complete path validity and cost with an independent suffix-history Dijkstra on small networks. Run `cargo test --locked --test car` and use the CLI `benchmark --queries 10000` for warm full-path throughput on local inputs.
+The router stores one free-flow column and one additional column per edited bin. Switching bins reuses the active shortcut buffer. Each worker stores a four-byte slot per state, with full cost and predecessor labels allocated for the visited ancestor chains only. Grouping requests by bin prevents repeated customization for alternating timestamps. Preprocessing is serial and fill depends on graph structure. Large dense junctions or weak separators can increase memory and triangle work. The tests compare complete path validity and cost with an independent suffix-history Dijkstra on small networks. Run `cargo test --locked --test car` and use the CLI `benchmark --queries 10000` for warm full-path throughput on local inputs.

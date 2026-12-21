@@ -1,7 +1,10 @@
 //! Car sessions for the existing native protocol. Serialize updates per router, parallelize batches.
 use super::{NEXT, StopQuery, envelope};
 use anyhow::{Context, Result, anyhow, ensure};
-use multimodal_matsim_router::car::{self, Router, TimeBins, matsim::Network};
+use multimodal_matsim_router::car::{
+    self, Router, TimeBins,
+    matsim::{LinkNames, Network},
+};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -9,7 +12,7 @@ use std::{
 };
 
 struct Session {
-    net: Network,
+    net: LinkNames,
     router: Mutex<Router>,
     pool: rayon::ThreadPool,
 }
@@ -30,8 +33,8 @@ fn session(id: i64) -> Result<Arc<Session>> {
 pub(super) fn open(path: &str, bins: TimeBins, threads: usize) -> Result<i64> {
     bins.validate()?;
     ensure!((1..=1024).contains(&threads), "invalid car threads");
-    let net = Network::read(path.as_ref())?;
-    let router = Mutex::new(net.router(bins)?);
+    let (engine, net) = Network::read(path.as_ref())?.into_router(bins)?;
+    let router = Mutex::new(engine);
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .build()?;

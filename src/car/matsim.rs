@@ -18,6 +18,25 @@ pub struct Network {
     pub prohibited: Vec<Vec<u32>>,
 }
 
+/// External link identifiers only, for standalone clients that need string results.
+pub struct LinkNames {
+    pub names: Vec<String>,
+    ids: HashMap<String, u32>,
+}
+
+impl LinkNames {
+    /// Resolve one external car link ID.
+    pub fn id(&self, name: &str) -> Result<u32> {
+        lookup(&self.ids, name)
+    }
+}
+
+fn lookup(ids: &HashMap<String, u32>, name: &str) -> Result<u32> {
+    ids.get(name)
+        .copied()
+        .with_context(|| format!("unknown car link {name}"))
+}
+
 fn field(t: &BytesStart<'_>, name: &str) -> Result<Option<String>> {
     t.try_get_attribute(name)?
         .map(|a| Ok(a.normalized_value(Default::default())?.into_owned()))
@@ -164,10 +183,18 @@ impl Network {
     }
     /// Resolve an external identifier once, outside the hot query loop.
     pub fn id(&self, name: &str) -> Result<u32> {
-        self.ids
-            .get(name)
-            .copied()
-            .with_context(|| format!("unknown car link {name}"))
+        lookup(&self.ids, name)
+    }
+    /// Consume the standalone import and release all road rows and restriction sequences.
+    pub fn into_router(self, bins: TimeBins) -> Result<(Router, LinkNames)> {
+        let router = self.router(bins)?;
+        Ok((
+            router,
+            LinkNames {
+                names: self.names,
+                ids: self.ids,
+            },
+        ))
     }
     /// Construct a reusable car engine from the resolved network.
     pub fn router(&self, bins: TimeBins) -> Result<Router> {
