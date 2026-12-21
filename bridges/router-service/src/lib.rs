@@ -1,4 +1,5 @@
 //! Hosts immutable engines with versioned requests, ordered batch errors, and safe concurrent close.
+pub mod coordinates;
 mod endpoints;
 mod loading;
 use anyhow::{Context, Result, anyhow, ensure};
@@ -15,7 +16,7 @@ use std::{
 };
 
 pub const PROTOCOL_VERSION: i32 = 1;
-pub const CLIENT_API_VERSION: i32 = 2;
+pub const CLIENT_API_VERSION: i32 = 3;
 struct Service {
     config: Config,
     engine: Engine,

@@ -122,7 +122,7 @@ print('Installed binary wheel passed: 120 shared concurrent queries and coordina
                 ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
             ).strip(),
             "protocol_version": 1,
-            "client_api_version": 2,
+            "client_api_version": 3,
         }
         (bundle / "build-info.json").write_text(json.dumps(info, indent=2))
         checksums = [

@@ -28,6 +28,13 @@ pub struct Engine {
     work_estimate_capacity: usize,
 }
 impl Engine {
+    /// Schedule an owned application query on the existing bounded pool.
+    /// FIFO injection permits streamed clients to submit a bounded window without
+    /// parking pool workers on consumer backpressure. The closure must own its data.
+    pub fn spawn_query(&self, run: impl FnOnce() + Send + 'static) {
+        self.pool.spawn_fifo(run);
+    }
+
     pub fn load(config: &Config) -> Result<Self> {
         config.validate()?;
         let pool = rayon::ThreadPoolBuilder::new()

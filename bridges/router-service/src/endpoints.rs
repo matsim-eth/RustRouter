@@ -39,10 +39,28 @@ impl Index {
         destination: [f64; 2],
         departure: &str,
     ) -> Result<Option<ResultJourney>> {
+        self.route_at(
+            engine,
+            config,
+            settings,
+            origin,
+            destination,
+            time::parse_time(departure)?,
+        )
+    }
+    pub fn route_at(
+        &self,
+        engine: &Engine,
+        config: &Config,
+        settings: &Settings,
+        origin: [f64; 2],
+        destination: [f64; 2],
+        departure: time::Time,
+    ) -> Result<Option<ResultJourney>> {
         let q = multimodal_matsim_router::coordinate_routing::Request {
             origin,
             destination,
-            departure: time::parse_time(departure)?,
+            departure,
             max_boardings: config.routing.max_boardings,
             max_duration: time::seconds(config.routing.max_duration_seconds)?,
             radius: settings.search_radius_m,

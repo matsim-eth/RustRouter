@@ -55,6 +55,50 @@ an application concern. Coordinate queries use the weighted objective, like `wei
 See [the short parallel example](examples/async_routing.py). No separate process/server is needed;
 memory is shared between threads in the same process. Separate Python processes load separate engines.
 
+## Native coordinate batches
+
+Client API 3 adds binary, native-parallel coordinate batches. No Python executor,
+per-trip JSON request or additional routing pool is needed:
+
+```python
+from multimodal_router import Router
+
+queries = [
+    {"origin": [2683000, 1248000], "destination": [2685000, 1249000], "departure": "08:00:00"},
+    {"origin": [2685000, 1249000], "destination": [2683000, 1248000], "departure": "25:30:00"},
+]
+with Router("scenario/config.xml", threads=8) as router:
+    single = router.route_coordinates(queries[0]["origin"], queries[0]["destination"], "08:00:00")
+    multiple = router.route_coordinates_many(queries)
+    with router.coordinate_batches(queries, batch_size=2048, max_pending=32768) as stream:
+        for batch in stream:
+            with batch:
+                for record in batch:
+                    # Ordered {ok: True, result: journey_or_None} or {ok: False, error: ...}.
+                    print(record)
+```
+
+For large demand, pass a C-contiguous native float64 array with columns
+`origin_x, origin_y, destination_x, destination_y, departure_seconds`. A standard
+`array('d')` containing flattened five-value rows also works. Numeric clocks support
+overnight services and round upwards to a millisecond. No NumPy dependency is
+required. Read-only buffers may require a temporary copy; the native stream owns
+one numeric input copy (40 bytes/request). Results and reconstruction storage are
+bounded by `max_pending` plus the current output batch, not total demand.
+
+`batch_size` controls output only: slow queries do not introduce a routing barrier
+between output batches. A lightweight native coordinator feeds the engine's
+existing `execution.threads` pool, with at most one active query per worker.
+`max_pending` bounds the ordered-result window. Invalid numeric requests keep their
+positions; malformed buffer shapes fail before routing. Each batch owns its
+native storage independently and lazily materializes journey dictionaries.
+
+Closing a stream cancels queued work and waits for active searches. A stream can
+finish after its Router is closed; it retains the engine until its work ends.
+Concurrent streams share the same pool and cannot park its workers behind an
+undrained consumer. Single-call and existing JSON/Java APIs remain compatible.
+See [the native coordinate API](../docs/native_coordinate_batches.md).
+
 One immutable native engine is shared across concurrent callers. Batches use a bounded Rust pool;
 the GIL is released during native calls. No-path is None; invalid queries raise ValueError.
 Batch results preserve order and per-query errors. Use metadata(include_entities=True) once to map

@@ -36,6 +36,12 @@ class Worker:
     def route_coordinates(self, *args):
         return self._owner.route_coordinates(*args)
 
+    def route_coordinates_many(self, *args, **options):
+        return self._owner.route_coordinates_many(*args, **options)
+
+    def coordinate_batches(self, *args, **options):
+        return self._owner.coordinate_batches(*args, **options)
+
 
 class AsyncRouter:
     """Returns immediately; the first query/wait observes startup success or failure.
@@ -80,6 +86,12 @@ class AsyncRouter:
 
     def route_coordinates(self, *args):
         return self._client().route_coordinates(*args)
+
+    def route_coordinates_many(self, *args, **options):
+        return self._client().route_coordinates_many(*args, **options)
+
+    def coordinate_batches(self, *args, **options):
+        return self._client().coordinate_batches(*args, **options)
 
     def metadata(self, **options):
         return self._client().metadata(**options)

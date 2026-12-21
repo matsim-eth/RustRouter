@@ -72,7 +72,7 @@ def main():
                 "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                 "platform": platform.platform(),
                 "protocol_version": 1,
-                "client_api_version": 2,
+                "client_api_version": 3,
                 "artifacts": artifacts,
             },
             indent=2,

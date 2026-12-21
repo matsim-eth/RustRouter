@@ -664,6 +664,7 @@ name = "mmrouter-ffi"
 version = "0.3.0"
 dependencies = [
  "mmrouter-service",
+ "multimodal-matsim-router",
  "serde_json",
 ]
 

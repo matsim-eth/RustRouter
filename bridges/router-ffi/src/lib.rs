@@ -1,4 +1,5 @@
 //! Contains the only C-pointer ownership boundary; engines and search remain safe Rust.
+pub mod batch;
 use std::{
     ffi::{CStr, CString, c_char},
     panic::{AssertUnwindSafe, catch_unwind},

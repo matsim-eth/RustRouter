@@ -50,6 +50,8 @@ class _Native:
         self.lib.mmr_request.restype = ctypes.c_void_p
         self.lib.mmr_free.argtypes = [ctypes.c_void_p]
         self.lib.mmr_free.restype = None
+        from .batch import bind
+        self.coordinate_batches = bind(self.lib)
 
     def call(self, handle, command):
         payload = json.dumps(command, allow_nan=False, separators=(",", ":")).encode("utf-8")
@@ -149,6 +151,27 @@ class Router:
                 "departure": departure,
             }
         )
+
+    def coordinate_batches(self, queries, *, batch_size=2048, max_pending=32768):
+        """Stream native-parallel coordinate results with bounded memory and input order.
+
+        Accepts request dictionaries or five-column float64 rows/buffers. Coordinates
+        follow the timetable CRS; departures are service-day seconds or HH:MM:SS.
+        Rust owns scheduling and request storage; output batches own their buffers.
+        """
+        from .batch import CoordinateStream
+        if self.closed:
+            raise RuntimeError("Router is closed")
+        return CoordinateStream(self._native, self._handle, queries, batch_size, max_pending)
+
+    def route_coordinates_many(self, queries, *, batch_size=2048, max_pending=32768):
+        """Return ordered {ok,result|error} entries; use coordinate_batches for large demand."""
+        records = []
+        with self.coordinate_batches(queries, batch_size=batch_size, max_pending=max_pending) as stream:
+            for batch in stream:
+                with batch:
+                    records.extend(batch)
+        return records
 
     def weighted_many(self, queries):
         """Accepts explicit access/egress arrays and millisecond clocks, using generalized costs."""

@@ -227,3 +227,15 @@ Clear dead sparse frontiers before reuse and release row capacities above 4 KiB.
 Recycle completed weighted-search reconstruction arenas above 8 MiB after results
 own their legs. These are retained-buffer limits, never active-search limits.
 Keep `Workspace::memory_usage` accounting and allocation-retention regressions current.
+
+## Native coordinate streams
+Client API 3 adds the C coordinate ABI 1 and Python `coordinate_batches` API.
+Keep JSON protocol 1 and existing JNI entry points compatible. Binary structs
+and their ownership are declared in `bridges/router-ffi/router.h`; core/service
+code remains safe Rust. A native coordinator feeds the engine's existing pool
+with at most one active query per worker. Do not inject a large backlog into
+worker-local queues or park pool workers waiting for consumer credits. Maintain
+ordered per-row errors, bounded result windows, engine leases across close,
+independent batch lifetimes, and differential scalar/binary journey tests.
+Request arrays are copied once; do not claim zero-copy input or constant total
+memory. See `docs/native_coordinate_batches.md` for ownership and scheduling.
