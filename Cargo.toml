@@ -3,8 +3,9 @@
 name = "multimodal-matsim-router"
 version = "0.3.0"
 edition = "2024"
+default-run = "mmrouter"
 license = "MIT"
-description = "Extensible, exact public transport routing core for multimodal applications"
+description = "Public transport and turn-aware car routing for multimodal applications"
 
 [workspace]
 members = ["java/native", "bridges/router-service", "bridges/router-ffi"]

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "multimodal-matsim-router"
 version = "0.3.0"
-description = "In-process Python client for the MultiModalMatsimRouter Rust engine"
+description = "In-process Python clients for RustRouter car and scheduled public transport routing"
 requires-python = ">=3.10"
 readme = "README.md"
 license = {text = "MIT"}

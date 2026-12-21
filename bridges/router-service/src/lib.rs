@@ -1,4 +1,5 @@
 //! Hosts immutable engines with versioned requests, ordered batch errors, and safe concurrent close.
+mod car;
 use anyhow::{Context, Result, anyhow, ensure};
 use multimodal_matsim_router::pt::{Router as Service, routing::Workspace, time, weighted};
 use serde::Deserialize;
@@ -37,6 +38,7 @@ pub fn open_input(path: &str, format: &str, parameters: Value) -> Result<i64> {
     Ok(id)
 }
 pub fn close(id: i64) -> Result<()> {
+    car::close(id)?;
     engines()
         .write()
         .map_err(|_| anyhow!("engine registry poisoned"))?
@@ -54,6 +56,18 @@ struct StopQuery {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
     Version,
+    CarOpen {
+        network: String,
+        bins: multimodal_matsim_router::car::TimeBins,
+        threads: usize,
+    },
+    CarBatch {
+        queries: Vec<StopQuery>,
+    },
+    CarWeights {
+        bin: u32,
+        seconds: HashMap<String, f32>,
+    },
     Open {
         config: String,
         #[serde(default = "default_format")]
@@ -95,6 +109,13 @@ fn envelope(result: Result<Value>) -> Value {
 fn execute(id: i64, command: Value) -> Result<Value> {
     let operation: Operation = serde_json::from_value(command)?;
     match operation {
+        Operation::CarOpen {
+            network,
+            bins,
+            threads,
+        } => return Ok(json!(car::open(&network, bins, threads)?)),
+        Operation::CarBatch { queries } => return car::batch(id, queries),
+        Operation::CarWeights { bin, seconds } => return car::update(id, bin, seconds),
         Operation::Version => return Ok(json!(PROTOCOL_VERSION)),
         Operation::Open {
             config,

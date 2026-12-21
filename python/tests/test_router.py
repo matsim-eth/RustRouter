@@ -20,7 +20,7 @@ class RouterTests(unittest.TestCase):
         self.assertIs(Router, pt.Router)
         self.assertIs(LegacyRouter, pt.Router)
         self.assertIs(AsyncRouter, pt.AsyncRouter)
-        self.assertFalse(hasattr(car, "Router"))
+        self.assertIsNot(car.Router, pt.Router)
 
     def test_coordinate_policy_config_override_and_validation(self):
         with tempfile.TemporaryDirectory() as directory:

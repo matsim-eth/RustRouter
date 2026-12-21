@@ -1,14 +1,14 @@
 <!-- Introduces the router, architecture, supported semantics, configuration, and reproducible commands. -->
 # RustRouter
 
-Public-transport routing in Rust, usable from **Python**, **Java**, **MATSim**, or the command line.
+Car and scheduled public transport routing in Rust, with Python clients and separate CLIs. The Java and MATSim bridges provide PT routing.
 The project provides scheduled routing with walking, waiting, transfers and configurable mode costs,
 using an immutable timetable shared across concurrent routing workers.
 
 ## Travel modes and native hosts
 
 Use `multimodal_matsim_router::pt` for scheduled transport. The implementation lives in
-[`src/pt`](src/pt). The [`car`](src/car) module is reserved for future routing work.
+[`src/pt`](src/pt). Use [`car`](docs/car.md) for customizable contraction hierarchies, prohibited link sequences and editable travel times. Python applications can import `multimodal_router.car.Router`.
 Previous Rust module paths and the Python `from multimodal_router import Router` entry point
 remain available. The mode-specific Python import is `from multimodal_router.pt import Router`.
 

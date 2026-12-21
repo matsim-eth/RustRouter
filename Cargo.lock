@@ -673,6 +673,7 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "multimodal-matsim-router",
+ "rayon",
  "serde",
  "serde_json",
 ]

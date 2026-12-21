@@ -1,0 +1,18 @@
+<!-- Three parallel alternatives. The shortcut is illegal only for O-short-D. -->
+<network>
+  <nodes>
+    <node id="0" x="0" y="0"/><node id="1" x="10" y="0"/>
+    <node id="2" x="20" y="0"/><node id="3" x="30" y="0"/>
+  </nodes>
+  <links>
+    <link id="O" from="0" to="1" length="10" freespeed="10" permlanes="1" modes="car">
+      <attributes><attribute name="disallowedNextLinks" class="org.matsim.core.network.turnRestrictions.DisallowedNextLinks">{"car":[["short","D"]]}</attribute></attributes>
+    </link>
+    <link id="short" from="1" to="2" length="10" freespeed="10" permlanes="1" modes="car"/>
+    <link id="signal" from="1" to="2" length="20" freespeed="10" permlanes="1" modes="car">
+      <attributes><attribute name="traffic_light" class="java.lang.Boolean">true</attribute></attributes>
+    </link>
+    <link id="bypass" from="1" to="2" length="50" freespeed="10" permlanes="1" modes="car"/>
+    <link id="D" from="2" to="3" length="10" freespeed="10" permlanes="1" modes="car"/>
+  </links>
+</network>

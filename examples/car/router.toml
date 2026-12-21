@@ -1,0 +1,13 @@
+# Small car routing example. Paths are relative to this file.
+network = "network.xml"
+threads = 4
+
+[travel_time]
+width_s = 1800
+end_s = 86400
+
+# Absolute cost replacing the two-second free-flow value in the overnight bin.
+[[weight]]
+link = "signal"
+bin = 48
+seconds = 14.0

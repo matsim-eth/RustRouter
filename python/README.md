@@ -1,7 +1,7 @@
 <!-- Introduces installation and the native-library requirement for the Python client. -->
 # RustRouter Python client
 
-The `pt` package contains scheduled routing. The legacy `from multimodal_router import Router` import remains supported. The `car` package is reserved for road routing.
+The `pt` package contains scheduled routing. The legacy `from multimodal_router import Router` import remains supported. Use `from multimodal_router.car import Router` for [car routing and editable time bins](../docs/car.md). Build the native library from the same source revision with `cargo build --locked --release -p mmrouter-ffi` before using the new car API.
 
 To use without Rust, install a platform wheel from
 [GitHub Releases](https://github.com/matsim-eth/RustRouter/releases/latest).

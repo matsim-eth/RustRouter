@@ -8,5 +8,6 @@ multimodal-matsim-router = { path = "../.." }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+rayon = "1"
 [lints.rust]
 unsafe_code = "forbid"
