@@ -2,7 +2,7 @@
 mod bin_allocator;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
-use multimodal_matsim_router::{
+use multimodal_matsim_router::pt::{
     cache,
     config::{Config, Input},
     engine::Engine,

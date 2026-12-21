@@ -1,6 +1,8 @@
 <!-- Introduces installation and the native-library requirement for the Python client. -->
 # RustRouter Python client
 
+The `pt` package contains scheduled routing. The legacy `from multimodal_router import Router` import remains supported. The `car` package is reserved for road routing.
+
 To use without Rust, install a platform wheel from
 [GitHub Releases](https://github.com/matsim-eth/RustRouter/releases/latest).
 It includes the native engine; no library path is required. See
@@ -14,7 +16,7 @@ Editable/source checkouts automatically find their own `target/release` library.
 standalone package can instead use `MMROUTER_LIBRARY` or `library=` as an explicit deployment artifact.
 
 ```python
-from multimodal_router import Router
+from multimodal_router.pt import Router
 
 with Router.load("examples/interop/matsim_config.xml") as router:
     # Continue other application work while loading runs.

@@ -1,5 +1,5 @@
 //! Loads strict TOML settings and resolves all file paths relative to the configuration file.
-use crate::model::Coordinates;
+use crate::pt::model::Coordinates;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -43,8 +43,8 @@ impl Default for Preprocessing {
 pub struct Routing {
     pub matsim_config: Option<PathBuf>,
     pub objective: Objective,
-    pub costs: crate::cost::Costs,
-    pub search: crate::cost::SearchOptions,
+    pub costs: crate::pt::cost::Costs,
+    pub search: crate::pt::cost::SearchOptions,
     pub max_boardings: usize,
     pub max_duration_seconds: f64,
     pub return_pareto: bool,
@@ -54,8 +54,8 @@ impl Default for Routing {
         Self {
             matsim_config: None,
             objective: Objective::EarliestArrival,
-            costs: crate::cost::Costs::default(),
-            search: crate::cost::SearchOptions::default(),
+            costs: crate::pt::cost::Costs::default(),
+            search: crate::pt::cost::SearchOptions::default(),
             max_boardings: 5,
             max_duration_seconds: 108000.0,
             return_pareto: false,
@@ -74,7 +74,7 @@ pub enum Objective {
 pub struct Execution {
     pub threads: usize,
     pub batch_size: usize,
-    pub scheduling: crate::batching::Scheduling,
+    pub scheduling: crate::pt::batching::Scheduling,
     pub work_estimate_capacity: usize,
 }
 impl Default for Execution {
@@ -82,7 +82,7 @@ impl Default for Execution {
         Self {
             threads: 4,
             batch_size: 256,
-            scheduling: crate::batching::Scheduling::default(),
+            scheduling: crate::pt::batching::Scheduling::default(),
             work_estimate_capacity: 65_536,
         }
     }
@@ -133,7 +133,7 @@ impl Config {
             if path.is_relative() {
                 *path = directory.join(&*path);
             }
-            config.routing.costs = crate::readers::matsim_config::costs(path)?;
+            config.routing.costs = crate::pt::readers::matsim_config::costs(path)?;
         }
         config.validate()?;
         Ok(config)
@@ -153,8 +153,8 @@ impl Config {
             p.walking_speed_m_s.is_finite() && p.walking_speed_m_s > 0.0,
             "walking speed must be positive"
         );
-        crate::time::seconds(p.default_transfer_seconds)?;
-        crate::time::seconds(self.routing.max_duration_seconds)?;
+        crate::pt::time::seconds(p.default_transfer_seconds)?;
+        crate::pt::time::seconds(self.routing.max_duration_seconds)?;
         ensure!(
             p.reachability_cells <= 4096,
             "reachability_cells must be 0..4096"

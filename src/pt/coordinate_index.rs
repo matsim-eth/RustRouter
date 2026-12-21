@@ -1,5 +1,5 @@
 //! Shares an immutable served-stop spatial index and exact walking endpoint construction.
-use crate::{
+use crate::pt::{
     model::{Stop, Timetable},
     spatial, time,
     weighted::Endpoint,
@@ -73,7 +73,7 @@ impl CoordinateIndex {
             y: xy[1],
             transfer_buffer: 0,
         };
-        if matches!(t.coordinates, crate::model::Coordinates::Geographic) {
+        if matches!(t.coordinates, crate::pt::model::Coordinates::Geographic) {
             ensure!(
                 xy[0].abs() <= 180. && xy[1].abs() <= 90.,
                 "invalid longitude/latitude"
@@ -122,7 +122,7 @@ impl CoordinateIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{config::Preprocessing, model::*, preprocess};
+    use crate::pt::{config::Preprocessing, model::*, preprocess};
     #[test]
     fn matches_brute_force_and_keeps_platform_durations_and_boundaries() {
         let stops = (0..5)

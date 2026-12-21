@@ -1,5 +1,5 @@
 //! Prepares sorted physical transfers and an optimistic reverse cost graph shared by weighted searches.
-use crate::{cost::SearchOptions, model::*, time::Time};
+use crate::pt::{cost::SearchOptions, model::*, time::Time};
 use std::{
     cell::Cell,
     cmp::Ordering,
@@ -17,8 +17,8 @@ struct Edge {
     cost: f64,
 }
 pub(crate) struct SearchIndex {
-    pub local: crate::local_search::LocalIndex,
-    pub regional: Option<crate::regional_bounds::RegionalBounds>,
+    pub local: crate::pt::local_search::LocalIndex,
+    pub regional: Option<crate::pt::regional_bounds::RegionalBounds>,
     transfer_offsets: Vec<usize>,
     transfers: Vec<Transfer>,
     reverse_offsets: Vec<usize>,
@@ -97,8 +97,8 @@ impl BoundWorkspace {
     pub fn use_regional(
         &mut self,
         n: usize,
-        regional: &crate::regional_bounds::RegionalBounds,
-        targets: &[crate::weighted::Endpoint],
+        regional: &crate::pt::regional_bounds::RegionalBounds,
+        targets: &[crate::pt::weighted::Endpoint],
         walk: f64,
     ) {
         debug_assert_eq!(self.values.len(), n);
@@ -116,7 +116,7 @@ impl BoundWorkspace {
     }
     pub fn transfer_suffix(
         &self,
-        regional: &crate::regional_bounds::RegionalBounds,
+        regional: &crate::pt::regional_bounds::RegionalBounds,
         stop: usize,
         position: usize,
         mode: Option<usize>,
@@ -134,7 +134,7 @@ impl BoundWorkspace {
     pub fn get_regional(
         &self,
         stop: StopId,
-        regional: Option<&crate::regional_bounds::RegionalBounds>,
+        regional: Option<&crate::pt::regional_bounds::RegionalBounds>,
     ) -> f64 {
         if self.settled[stop as usize] {
             return self.values[stop as usize];
@@ -148,7 +148,7 @@ impl BoundWorkspace {
         });
         // A rounded-down estimate can only weaken pruning. Use the same
         // value on first and subsequent visits, including after a probe.
-        let cached = crate::regional_bounds::floor(value);
+        let cached = crate::pt::regional_bounds::floor(value);
         self.memo[stop as usize].set((self.generation, cached));
         f64::from(cached)
     }
@@ -256,7 +256,7 @@ impl SearchIndex {
             .collect();
         let mut result = Self {
             regional: None,
-            local: crate::local_search::LocalIndex::new(t),
+            local: crate::pt::local_search::LocalIndex::new(t),
             transfer_offsets,
             transfers,
             reverse_offsets,
@@ -267,7 +267,7 @@ impl SearchIndex {
             modes: rates.len(),
         };
         if options.destination_bounds && options.regional_bound_cells > 0 {
-            result.regional = Some(crate::regional_bounds::RegionalBounds::build(
+            result.regional = Some(crate::pt::regional_bounds::RegionalBounds::build(
                 t,
                 &result,
                 options.regional_bound_cells,
@@ -304,8 +304,8 @@ impl SearchIndex {
         &self,
         n: usize,
         walk: f64,
-        targets: &[crate::weighted::Endpoint],
-        sources: &[crate::weighted::Endpoint],
+        targets: &[crate::pt::weighted::Endpoint],
+        sources: &[crate::pt::weighted::Endpoint],
         local: Option<usize>,
         w: &mut BoundWorkspace,
     ) -> usize {

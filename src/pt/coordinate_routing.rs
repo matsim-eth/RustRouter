@@ -1,5 +1,5 @@
 //! Coordinates bounded work and quality-triggered candidate expansion without altering utility coefficients.
-use crate::{
+use crate::pt::{
     coordinate_index::CoordinateIndex,
     cost::CostModel,
     model::{Stop, Timetable},
@@ -83,15 +83,15 @@ fn poor(journey: &ResultJourney, p: Policy) -> bool {
         .departure
         .saturating_add(journey.access.duration);
     for leg in &journey.journey.legs {
-        if let crate::routing::Leg::Transit { departure, .. } = leg
+        if let crate::pt::routing::Leg::Transit { departure, .. } = leg
             && p.quality_wait_seconds > 0.
             && departure.saturating_sub(ready) as f64 > p.quality_wait_seconds * 1000.
         {
             return true;
         }
         ready = match leg {
-            crate::routing::Leg::Transit { arrival, .. }
-            | crate::routing::Leg::Walk { arrival, .. } => *arrival,
+            crate::pt::routing::Leg::Transit { arrival, .. }
+            | crate::pt::routing::Leg::Walk { arrival, .. } => *arrival,
         };
     }
     false

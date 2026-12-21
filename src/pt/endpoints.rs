@@ -1,22 +1,22 @@
 //! Indexes served stops once and constructs request-local walking endpoints with bounded retries.
-use crate::loading::{self, Settings};
-use anyhow::Result;
-use multimodal_matsim_router::{
+use crate::pt::loading::{self, Settings};
+use crate::pt::{
     config::Config,
     engine::Engine,
     model::Timetable,
     time,
     weighted::{ResultJourney, Workspace},
 };
+use anyhow::Result;
 use std::cell::RefCell;
 thread_local! {static WORKSPACE:RefCell<Workspace>=RefCell::default();}
 pub struct Index {
-    spatial: multimodal_matsim_router::coordinate_index::CoordinateIndex,
+    spatial: crate::pt::coordinate_index::CoordinateIndex,
 }
 impl Index {
     pub fn new(t: &Timetable, a: &loading::StopTimes, e: &loading::StopTimes) -> Self {
         Self {
-            spatial: multimodal_matsim_router::coordinate_index::CoordinateIndex::new(
+            spatial: crate::pt::coordinate_index::CoordinateIndex::new(
                 t,
                 t.stops
                     .iter()
@@ -37,12 +37,12 @@ impl Index {
         settings: &Settings,
         origin: [f64; 2],
         destination: [f64; 2],
-        departure: &str,
+        departure: time::Time,
     ) -> Result<Option<ResultJourney>> {
-        let q = multimodal_matsim_router::coordinate_routing::Request {
+        let q = crate::pt::coordinate_routing::Request {
             origin,
             destination,
-            departure: time::parse_time(departure)?,
+            departure,
             max_boardings: config.routing.max_boardings,
             max_duration: time::seconds(config.routing.max_duration_seconds)?,
             radius: settings.search_radius_m,
@@ -53,7 +53,7 @@ impl Index {
         };
         let costs = engine.cost_model()?;
         WORKSPACE.with(|w| {
-            Ok(multimodal_matsim_router::coordinate_routing::route(
+            Ok(crate::pt::coordinate_routing::route(
                 &engine.timetable,
                 &self.spatial,
                 costs,

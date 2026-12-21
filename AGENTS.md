@@ -16,6 +16,12 @@ MATSim relative paths/coefficients, including explicit zero transfers and stop a
 Never put transport-protocol concerns into the routing algorithm. The core still forbids unsafe code.
 
 ## Architecture and dependency direction
+
+All scheduled routing modules below live in `src/pt`. Keep `src/car` reserved until a road
+router is implemented. Preserve legacy Rust re-exports and Python aliases. The shared native
+`pt::Router` owns client input resolution, stop metadata and the engine. Application protocol
+and process-wide handles remain in the bridge. Native hosts can supply their own Rayon pool.
+
 - `model`: source-neutral data types, compact timetable, time representation, structural validation.
 - `readers`: GTFS directory/ZIP and streaming MATSim XML/gzip. Readers produce `RawTimetable`.
 - `preprocess`: normalize, validate, sort connections, construct CSR walking adjacency, optional

@@ -5,8 +5,8 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 thread_local! { static WORKSPACE: RefCell<Workspace> = RefCell::default(); }
-thread_local! { static WEIGHTED_WORKSPACE: RefCell<crate::weighted::Workspace> = RefCell::default(); }
-use crate::{
+thread_local! { static WEIGHTED_WORKSPACE: RefCell<crate::pt::weighted::Workspace> = RefCell::default(); }
+use crate::pt::{
     cache,
     config::{Config, Input},
     model::Timetable,
@@ -18,13 +18,13 @@ use anyhow::{Context, Result};
 pub struct Engine {
     pub timetable: Arc<Timetable>,
     ids: HashMap<String, u32>,
-    pool: rayon::ThreadPool,
-    costs: OnceLock<Result<crate::cost::CostModel>>,
-    cost_settings: crate::cost::Costs,
-    search: crate::cost::SearchOptions,
-    objective: crate::config::Objective,
-    scheduling: crate::batching::Scheduling,
-    work_history: Mutex<crate::work_history::WorkHistory>,
+    pool: Arc<rayon::ThreadPool>,
+    costs: OnceLock<Result<crate::pt::cost::CostModel>>,
+    cost_settings: crate::pt::cost::Costs,
+    search: crate::pt::cost::SearchOptions,
+    objective: crate::pt::config::Objective,
+    scheduling: crate::pt::batching::Scheduling,
+    work_history: Mutex<crate::pt::work_history::WorkHistory>,
     work_estimate_capacity: usize,
 }
 impl Engine {
@@ -33,6 +33,13 @@ impl Engine {
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(config.execution.threads)
             .build()?;
+        Self::load_in(config, Arc::new(pool))
+    }
+
+    /// Share the host's bounded worker pool for preparation and batches.
+    /// The supplied pool is authoritative for the actual worker count.
+    pub fn load_in(config: &Config, pool: Arc<rayon::ThreadPool>) -> Result<Self> {
+        config.validate()?;
         let timetable = match &config.input {
             Input::Binary { path } => cache::read(path, config.cache.max_bytes)?,
             source => {
@@ -55,13 +62,26 @@ impl Engine {
     /// Accepts a prepared timetable, e.g. with a shared transfer graph in a differential benchmark.
     pub fn from_timetable(config: &Config, timetable: Timetable) -> Result<Self> {
         config.validate()?;
-        timetable.validate()?;
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(config.execution.threads)
             .build()?;
+        Self::from_timetable_in(config, timetable, Arc::new(pool))
+    }
+    /// Validate an existing timetable and use the caller's worker pool.
+    pub fn from_timetable_in(
+        config: &Config,
+        timetable: Timetable,
+        pool: Arc<rayon::ThreadPool>,
+    ) -> Result<Self> {
+        config.validate()?;
+        timetable.validate()?;
         Self::assemble(config, timetable, pool)
     }
-    fn assemble(config: &Config, timetable: Timetable, pool: rayon::ThreadPool) -> Result<Self> {
+    fn assemble(
+        config: &Config,
+        timetable: Timetable,
+        pool: Arc<rayon::ThreadPool>,
+    ) -> Result<Self> {
         let ids = timetable
             .stops
             .iter()
@@ -71,8 +91,8 @@ impl Engine {
         let costs = OnceLock::new();
         // Weighted engines prepare once during loading. Arrival-only users incur no weighted
         // index overhead; an explicit weighted query then initializes it once, including on races.
-        if config.routing.objective == crate::config::Objective::GeneralizedCost {
-            let model = crate::cost::CostModel::with_search_options(
+        if config.routing.objective == crate::pt::config::Objective::GeneralizedCost {
+            let model = crate::pt::cost::CostModel::with_search_options(
                 &timetable,
                 &config.routing.costs,
                 config.routing.search,
@@ -88,7 +108,7 @@ impl Engine {
             search: config.routing.search,
             objective: config.routing.objective,
             scheduling: config.execution.scheduling,
-            work_history: Mutex::new(crate::work_history::WorkHistory::new(
+            work_history: Mutex::new(crate::pt::work_history::WorkHistory::new(
                 config.execution.work_estimate_capacity,
             )),
             work_estimate_capacity: config.execution.work_estimate_capacity,
@@ -111,16 +131,16 @@ impl Engine {
         })
     }
     pub fn route(&self, query: &Query, workspace: &mut Workspace) -> Result<Option<Journey>> {
-        if self.objective == crate::config::Objective::GeneralizedCost {
-            let query = crate::weighted::Query {
+        if self.objective == crate::pt::config::Objective::GeneralizedCost {
+            let query = crate::pt::weighted::Query {
                 departure: query.departure,
                 max_boardings: query.max_boardings,
                 max_duration: query.max_duration,
-                access: vec![crate::weighted::Endpoint {
+                access: vec![crate::pt::weighted::Endpoint {
                     stop: query.from,
                     duration: 0,
                 }],
-                egress: vec![crate::weighted::Endpoint {
+                egress: vec![crate::pt::weighted::Endpoint {
                     stop: query.to,
                     duration: 0,
                 }],
@@ -134,16 +154,16 @@ impl Engine {
     }
     pub fn weighted_route(
         &self,
-        query: &crate::weighted::Query,
-        workspace: &mut crate::weighted::Workspace,
-    ) -> Result<Option<crate::weighted::ResultJourney>> {
-        crate::weighted::route(&self.timetable, query, self.cost_model()?, workspace)
+        query: &crate::pt::weighted::Query,
+        workspace: &mut crate::pt::weighted::Workspace,
+    ) -> Result<Option<crate::pt::weighted::ResultJourney>> {
+        crate::pt::weighted::route(&self.timetable, query, self.cost_model()?, workspace)
     }
     /// Prepares/borrows the immutable weighted model shared by all workers.
-    pub fn cost_model(&self) -> Result<&crate::cost::CostModel> {
+    pub fn cost_model(&self) -> Result<&crate::pt::cost::CostModel> {
         self.costs
             .get_or_init(|| {
-                crate::cost::CostModel::with_search_options(
+                crate::pt::cost::CostModel::with_search_options(
                     &self.timetable,
                     &self.cost_settings,
                     self.search,
@@ -152,7 +172,7 @@ impl Engine {
             .as_ref()
             .map_err(|error| anyhow::anyhow!("preparing weighted search: {error:#}"))
     }
-    pub fn weighted_index_summary(&self) -> Option<crate::search_index::IndexSummary> {
+    pub fn weighted_index_summary(&self) -> Option<crate::pt::search_index::IndexSummary> {
         self.costs
             .get()?
             .as_ref()
@@ -161,33 +181,35 @@ impl Engine {
     }
     pub fn weighted_batch(
         &self,
-        queries: &[crate::weighted::Query],
-    ) -> Vec<Result<Option<crate::weighted::ResultJourney>>> {
-        if self.scheduling == crate::batching::Scheduling::Auto && self.work_estimate_capacity > 0 {
+        queries: &[crate::pt::weighted::Query],
+    ) -> Vec<Result<Option<crate::pt::weighted::ResultJourney>>> {
+        if self.scheduling == crate::pt::batching::Scheduling::Auto
+            && self.work_estimate_capacity > 0
+        {
             return self.auto_batch(queries, |i| {
                 WEIGHTED_WORKSPACE.with(|w| self.weighted_route(&queries[i], &mut w.borrow_mut()))
             });
         }
         let policy = self.batch_policy();
         let estimates = self.weighted_estimates(queries, policy);
-        crate::batching::execute(&self.pool, queries.len(), policy, &estimates, |i| {
+        crate::pt::batching::execute(&self.pool, queries.len(), policy, &estimates, |i| {
             WEIGHTED_WORKSPACE.with(|w| self.weighted_route(&queries[i], &mut w.borrow_mut()))
         })
     }
     /// Work estimates from a previous corresponding batch affect execution order only.
     pub fn weighted_batch_with_estimates(
         &self,
-        queries: &[crate::weighted::Query],
+        queries: &[crate::pt::weighted::Query],
         estimates: &[u64],
-    ) -> Result<Vec<Result<Option<crate::weighted::ResultJourney>>>> {
+    ) -> Result<Vec<Result<Option<crate::pt::weighted::ResultJourney>>>> {
         anyhow::ensure!(
             queries.len() == estimates.len(),
             "one work estimate per query is required"
         );
-        Ok(crate::batching::execute(
+        Ok(crate::pt::batching::execute(
             &self.pool,
             queries.len(),
-            crate::batching::Scheduling::EstimatedWork,
+            crate::pt::batching::Scheduling::EstimatedWork,
             estimates,
             |i| WEIGHTED_WORKSPACE.with(|w| self.weighted_route(&queries[i], &mut w.borrow_mut())),
         ))
@@ -195,10 +217,11 @@ impl Engine {
     /// Optional detailed diagnostics; auto scheduling records only lightweight cost hints normally.
     pub fn weighted_batch_profiled(
         &self,
-        queries: &[crate::weighted::Query],
+        queries: &[crate::pt::weighted::Query],
         estimates: Option<&[u64]>,
-    ) -> Result<crate::batching::ProfiledBatch<Result<Option<crate::weighted::ResultJourney>>>>
-    {
+    ) -> Result<
+        crate::pt::batching::ProfiledBatch<Result<Option<crate::pt::weighted::ResultJourney>>>,
+    > {
         let started = std::time::Instant::now();
         let mut history_keys = None;
         let mut history_hits = 0;
@@ -208,11 +231,11 @@ impl Engine {
                 queries.len() == estimates.len(),
                 "one work estimate per query is required"
             );
-            (crate::batching::Scheduling::EstimatedWork, estimates)
-        } else if self.scheduling == crate::batching::Scheduling::Auto
+            (crate::pt::batching::Scheduling::EstimatedWork, estimates)
+        } else if self.scheduling == crate::pt::batching::Scheduling::Auto
             && self.work_estimate_capacity > 0
         {
-            let keys = crate::work_history::fingerprints(queries);
+            let keys = crate::pt::work_history::fingerprints(queries);
             let (hints, hits) = self
                 .work_history
                 .lock()
@@ -229,7 +252,7 @@ impl Engine {
             (policy, default.as_slice())
         };
         let mut batch =
-            crate::batching::profile(&self.pool, queries.len(), policy, estimates, |i| {
+            crate::pt::batching::profile(&self.pool, queries.len(), policy, estimates, |i| {
                 WEIGHTED_WORKSPACE.with(|w| self.weighted_route(&queries[i], &mut w.borrow_mut()))
             });
         if let Some(keys) = history_keys {
@@ -241,23 +264,23 @@ impl Engine {
         batch.metrics.total_seconds = started.elapsed().as_secs_f64();
         Ok(batch)
     }
-    fn batch_policy(&self) -> crate::batching::Scheduling {
+    fn batch_policy(&self) -> crate::pt::batching::Scheduling {
         match self.scheduling {
-            crate::batching::Scheduling::Auto => crate::batching::Scheduling::Rayon,
+            crate::pt::batching::Scheduling::Auto => crate::pt::batching::Scheduling::Rayon,
             other => other,
         }
     }
-    pub fn work_history_summary(&self) -> crate::work_history::HistorySummary {
+    pub fn work_history_summary(&self) -> crate::pt::work_history::HistorySummary {
         self.work_history
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .summary()
     }
-    fn history_policy(hits: usize, total: usize) -> crate::batching::Scheduling {
+    fn history_policy(hits: usize, total: usize) -> crate::pt::batching::Scheduling {
         if hits > 0 && hits >= total.div_ceil(2) {
-            crate::batching::Scheduling::EstimatedWork
+            crate::pt::batching::Scheduling::EstimatedWork
         } else {
-            crate::batching::Scheduling::Rayon
+            crate::pt::batching::Scheduling::Rayon
         }
     }
     fn auto_batch<Q: std::hash::Hash, T: Send + Sync, F: Fn(usize) -> T + Sync>(
@@ -268,13 +291,13 @@ impl Engine {
         if queries.is_empty() {
             return Vec::new();
         }
-        let keys = crate::work_history::fingerprints(queries);
+        let keys = crate::pt::work_history::fingerprints(queries);
         let (hints, hits) = self
             .work_history
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .snapshot(&keys);
-        let records = crate::batching::execute(
+        let records = crate::pt::batching::execute(
             &self.pool,
             queries.len(),
             Self::history_policy(hits, queries.len()),
@@ -312,7 +335,7 @@ impl Engine {
             .and_then(|s| self.timetable.stops.get(s as usize))
             .zip(to.and_then(|s| self.timetable.stops.get(s as usize)))
             .map_or(0.0, |(a, b)| {
-                crate::spatial::distance(a, b, self.timetable.coordinates)
+                crate::pt::spatial::distance(a, b, self.timetable.coordinates)
             });
         let first = self
             .timetable
@@ -328,10 +351,10 @@ impl Engine {
     }
     fn weighted_estimates(
         &self,
-        queries: &[crate::weighted::Query],
-        policy: crate::batching::Scheduling,
+        queries: &[crate::pt::weighted::Query],
+        policy: crate::pt::batching::Scheduling,
     ) -> Vec<u64> {
-        if policy != crate::batching::Scheduling::EstimatedWork {
+        if policy != crate::pt::batching::Scheduling::EstimatedWork {
             return Vec::new();
         }
         queries
@@ -355,8 +378,8 @@ impl Engine {
     }
     /// Workspaces are thread-local and reused by each pool worker; result order matches input.
     pub fn batch(&self, queries: &[Query]) -> Vec<Result<Option<Journey>>> {
-        if self.scheduling == crate::batching::Scheduling::Auto
-            && self.objective == crate::config::Objective::GeneralizedCost
+        if self.scheduling == crate::pt::batching::Scheduling::Auto
+            && self.objective == crate::pt::config::Objective::GeneralizedCost
             && self.work_estimate_capacity > 0
         {
             return self.auto_batch(queries, |i| {
@@ -364,7 +387,7 @@ impl Engine {
             });
         }
         let policy = self.batch_policy();
-        let estimates = if policy == crate::batching::Scheduling::EstimatedWork {
+        let estimates = if policy == crate::pt::batching::Scheduling::EstimatedWork {
             queries
                 .iter()
                 .map(|q| {
@@ -380,7 +403,7 @@ impl Engine {
         } else {
             Vec::new()
         };
-        crate::batching::execute(&self.pool, queries.len(), policy, &estimates, |i| {
+        crate::pt::batching::execute(&self.pool, queries.len(), policy, &estimates, |i| {
             WORKSPACE.with(|w| self.route(&queries[i], &mut w.borrow_mut()))
         })
     }

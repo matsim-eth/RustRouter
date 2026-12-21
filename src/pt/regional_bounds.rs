@@ -1,5 +1,5 @@
 //! Precomputes admissible destination-cell potentials; geographic cells never restrict allowed journeys.
-use crate::{
+use crate::pt::{
     model::Timetable,
     search_index::{BoundWorkspace, SearchIndex},
     weighted::Endpoint,
@@ -24,7 +24,7 @@ impl RegionalBounds {
     ) -> Self {
         let mut groups = Vec::new();
         let mut ids: Vec<_> = (0..t.stops.len()).collect();
-        let mut graph = network.then(|| crate::network_partition::NetworkPartition::new(t));
+        let mut graph = network.then(|| crate::pt::network_partition::NetworkPartition::new(t));
         partition(
             t,
             &mut ids,
@@ -187,7 +187,7 @@ fn partition(
     ids: &mut [usize],
     count: usize,
     groups: &mut Vec<Vec<usize>>,
-    graph: &mut Option<crate::network_partition::NetworkPartition>,
+    graph: &mut Option<crate::pt::network_partition::NetworkPartition>,
 ) {
     if count <= 1 || ids.len() <= 1 {
         groups.push(ids.to_vec());
@@ -246,7 +246,7 @@ pub(crate) fn floor(v: f64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
+    use crate::pt::{
         config::Preprocessing,
         cost::{CostModel, Costs, SearchOptions},
         model::*,

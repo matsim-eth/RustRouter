@@ -1,5 +1,5 @@
 //! Rejects difficult no-path searches using latest feasible PT boardings, without cost-frontier expansion.
-use crate::{
+use crate::pt::{
     local_search::LocalIndex,
     model::Timetable,
     time::{NEVER, Time},
@@ -142,7 +142,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
+    use crate::pt::{
         config::Preprocessing,
         cost::{CostModel, Costs, SearchOptions},
         model::*,
@@ -220,16 +220,20 @@ mod tests {
             vec![],
         );
         let mut w = Workspace::default();
-        assert!(w.may_reach(&t, &crate::local_search::LocalIndex::new(&t), &query()));
+        assert!(w.may_reach(&t, &crate::pt::local_search::LocalIndex::new(&t), &query()));
         let t = table(vec![vec![(1, 100), (3, 200)]], vec![(1, 0, 999)]);
-        assert!(!w.may_reach(&t, &crate::local_search::LocalIndex::new(&t), &query()));
+        assert!(!w.may_reach(&t, &crate::pt::local_search::LocalIndex::new(&t), &query()));
     }
     #[test]
     fn rejects_services_that_have_already_finished() {
         let t = table(vec![vec![(0, 100), (3, 200)]], vec![]);
         let mut q = query();
         q.departure = 300;
-        assert!(!Workspace::default().may_reach(&t, &crate::local_search::LocalIndex::new(&t), &q));
+        assert!(!Workspace::default().may_reach(
+            &t,
+            &crate::pt::local_search::LocalIndex::new(&t),
+            &q
+        ));
     }
     #[test]
     fn relaxed_negative_answers_agree_with_reference_on_generated_timetables() {
@@ -259,7 +263,11 @@ mod tests {
                     .unwrap();
             let actual = weighted::route(&t, &q, &model, &mut work).unwrap();
             if actual.is_some() {
-                assert!(reachability.may_reach(&t, &crate::local_search::LocalIndex::new(&t), &q));
+                assert!(reachability.may_reach(
+                    &t,
+                    &crate::pt::local_search::LocalIndex::new(&t),
+                    &q
+                ));
             }
         }
     }

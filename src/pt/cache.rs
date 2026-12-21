@@ -1,5 +1,5 @@
 //! Reads and writes a versioned, checksummed compact timetable cache, validating its structure on load.
-use crate::model::Timetable;
+use crate::pt::model::Timetable;
 use anyhow::{Context, Result, ensure};
 use std::{
     fs::File,

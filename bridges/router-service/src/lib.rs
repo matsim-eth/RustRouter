@@ -1,8 +1,6 @@
 //! Hosts immutable engines with versioned requests, ordered batch errors, and safe concurrent close.
-mod endpoints;
-mod loading;
 use anyhow::{Context, Result, anyhow, ensure};
-use multimodal_matsim_router::{config::Config, engine::Engine, routing::Workspace, weighted};
+use multimodal_matsim_router::pt::{Router as Service, routing::Workspace, time, weighted};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -16,12 +14,6 @@ use std::{
 
 pub const PROTOCOL_VERSION: i32 = 1;
 pub const CLIENT_API_VERSION: i32 = 2;
-struct Service {
-    config: Config,
-    engine: Engine,
-    settings: loading::Settings,
-    endpoints: endpoints::Index,
-}
 static ENGINES: OnceLock<RwLock<HashMap<i64, Arc<Service>>>> = OnceLock::new();
 static NEXT: AtomicI64 = AtomicI64::new(1);
 thread_local! { static WORKSPACE: RefCell<Workspace> = RefCell::default(); }
@@ -35,29 +27,13 @@ pub fn open(path: &str) -> Result<i64> {
 }
 pub fn open_input(path: &str, format: &str, parameters: Value) -> Result<i64> {
     let format = serde_json::from_value(Value::String(format.to_owned()))?;
-    let (config, settings, matsim) = loading::load(path, format, parameters)?;
-    let options =
-        if let multimodal_matsim_router::config::Input::Matsim { path, .. } = &config.input {
-            loading::schedule_options(path)?
-        } else {
-            Default::default()
-        };
-    let engine = loading::engine(&config, matsim, &options.0)?;
-    let endpoints = endpoints::Index::new(&engine.timetable, &options.1, &options.2);
+    let service = Service::open(path.as_ref(), format, parameters, None)?;
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     ensure!(id > 0, "router handle overflow");
     engines()
         .write()
         .map_err(|_| anyhow!("engine registry poisoned"))?
-        .insert(
-            id,
-            Arc::new(Service {
-                config,
-                engine,
-                settings,
-                endpoints,
-            }),
-        );
+        .insert(id, Arc::new(service));
     Ok(id)
 }
 pub fn close(id: i64) -> Result<()> {
@@ -137,26 +113,23 @@ fn execute(id: i64, command: Value) -> Result<Value> {
         .get(&id)
         .cloned()
         .context("router is closed or handle is unknown")?;
-    let engine = &service.engine;
+    let engine = service.engine();
     match operation {
         Operation::RouteCoordinates {
             origin,
             destination,
             departure,
-        } => Ok(serde_json::to_value(service.endpoints.route(
-            engine,
-            &service.config,
-            &service.settings,
+        } => Ok(serde_json::to_value(service.route_coordinates(
             origin,
             destination,
-            &departure,
+            time::parse_time(&departure)?,
         )?)?),
         Operation::Route {
             from,
             to,
             departure,
         } => {
-            let q = engine.query(&service.config, &from, &to, &departure)?;
+            let q = engine.query(service.config(), &from, &to, &departure)?;
             WORKSPACE.with(|w| {
                 Ok(serde_json::to_value(
                     engine.route(&q, &mut w.borrow_mut())?,
@@ -167,7 +140,7 @@ fn execute(id: i64, command: Value) -> Result<Value> {
             // Preserve per-item validation errors without preventing valid neighbors from routing.
             let parsed: Vec<_> = queries
                 .iter()
-                .map(|q| engine.query(&service.config, &q.from, &q.to, &q.departure))
+                .map(|q| engine.query(service.config(), &q.from, &q.to, &q.departure))
                 .collect();
             let valid: Vec<_> = parsed
                 .iter()
@@ -198,12 +171,12 @@ fn execute(id: i64, command: Value) -> Result<Value> {
         )),
         Operation::Metadata { include_entities } => {
             let t = &engine.timetable;
-            let mut meta = json!({"protocol_version":PROTOCOL_VERSION,"stop_count":t.stops.len(),"trip_count":t.trips.len(),"connection_count":t.connections.len(),"objective":service.config.routing.objective,"threads":service.config.execution.threads});
-            meta["stop_search"] = serde_json::to_value(&service.settings)?;
+            let mut meta = json!({"protocol_version":PROTOCOL_VERSION,"stop_count":t.stops.len(),"trip_count":t.trips.len(),"connection_count":t.connections.len(),"objective":service.config().routing.objective,"threads":service.config().execution.threads});
+            meta["stop_search"] = serde_json::to_value(service.settings())?;
             meta["client_api_version"] = json!(CLIENT_API_VERSION);
             meta["coordinates"] = serde_json::to_value(t.coordinates)?;
-            meta["preprocessing"] = serde_json::to_value(&service.config.preprocessing)?;
-            meta["costs"] = serde_json::to_value(&service.config.routing.costs)?;
+            meta["preprocessing"] = serde_json::to_value(&service.config().preprocessing)?;
+            meta["costs"] = serde_json::to_value(&service.config().routing.costs)?;
             if include_entities {
                 meta["stops"] = serde_json::to_value(&t.stops)?;
                 meta["trips"] = serde_json::to_value(&t.trips)?;

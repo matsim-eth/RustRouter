@@ -1,5 +1,5 @@
 //! Imports Eqasim/SwissRailRaptor routing coefficients without loading a Java simulation.
-use crate::{
+use crate::pt::{
     cost::{Costs, ModeTransfer},
     readers::xml_input,
 };

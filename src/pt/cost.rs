@@ -1,5 +1,5 @@
 //! Defines explicit disutility coefficients and compiles string modes into compact routing indices.
-use crate::{model::Timetable, time::Time};
+use crate::pt::{model::Timetable, time::Time};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -149,7 +149,7 @@ impl Costs {
 
 /// Immutable compiled coefficients shared by every query worker.
 pub struct CostModel {
-    pub(crate) index: crate::search_index::SearchIndex,
+    pub(crate) index: crate::pt::search_index::SearchIndex,
     pub(crate) search: SearchOptions,
     pub(crate) walk: f64,
     pub(crate) wait: f64,
@@ -209,7 +209,7 @@ impl CostModel {
         }
         let walk = settings.walk_per_hour / 3_600_000.0;
         let wait = settings.wait_per_hour / 3_600_000.0;
-        let index = crate::search_index::SearchIndex::new(
+        let index = crate::pt::search_index::SearchIndex::new(
             t,
             walk,
             &trip_modes,
@@ -231,7 +231,7 @@ impl CostModel {
             settings: settings.clone(),
         })
     }
-    pub fn index_summary(&self) -> crate::search_index::IndexSummary {
+    pub fn index_summary(&self) -> crate::pt::search_index::IndexSummary {
         self.index.summary()
     }
     pub(crate) fn transfer(&self, from: usize, to: usize) -> f64 {

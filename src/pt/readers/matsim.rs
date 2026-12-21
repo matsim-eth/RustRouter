@@ -1,5 +1,5 @@
 //! Streams MATSim schedule XML/gzip and expands route-relative stop offsets into absolute connections.
-use crate::{
+use crate::pt::{
     model::*,
     readers::xml_input,
     time::{NEVER, parse_time, seconds},

@@ -5,6 +5,20 @@ Public-transport routing in Rust, usable from **Python**, **Java**, **MATSim**, 
 The project provides scheduled routing with walking, waiting, transfers and configurable mode costs,
 using an immutable timetable shared across concurrent routing workers.
 
+## Travel modes and native hosts
+
+Use `multimodal_matsim_router::pt` for scheduled transport. The implementation lives in
+[`src/pt`](src/pt). The [`car`](src/car) module is reserved for future routing work.
+Previous Rust module paths and the Python `from multimodal_router import Router` entry point
+remain available. The mode-specific Python import is `from multimodal_router.pt import Router`.
+
+Rust hosts can call [`pt::Router::open`](src/pt/router.rs) with a MATSim config or schedule,
+GTFS directory or ZIP and service date, router TOML or binary timetable. It resolves the same
+input parameters as the Python client. Pass `Some(pool.clone())` to reuse an existing
+`Arc<rayon::ThreadPool>`. Use `router.engine()` for stop batches, or call
+`router.route_coordinates` inside the host pool with service-day milliseconds. See the
+[native integration test](tests/pt_host.rs). No C handle is needed by Rust callers.
+
 ## Use without Rust
 
 Download a compiled Python wheel or platform ZIP from

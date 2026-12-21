@@ -1,5 +1,5 @@
 //! Imports dated GTFS directory/ZIP feeds, honoring calendars, stop sequence and boarding permissions.
-use crate::{
+use crate::pt::{
     model::*,
     time::{parse_time, seconds},
 };
@@ -279,7 +279,7 @@ pub fn read(path: &Path, service_date: &str, walking_speed: f64) -> Result<RawTi
         let from=*ids.get(&row.from_stop_id).context("transfer references unknown/platform-group stop")?;
         let to=*ids.get(&row.to_stop_id).context("transfer references unknown/platform-group stop")?;
         match row.transfer_type.as_str() {
-            ""|"0"=>{if from!=to {let duration=seconds(crate::spatial::distance(&stops[from as usize],&stops[to as usize],Coordinates::Geographic)/walking_speed)?;footpaths.push((from,to,duration));}},
+            ""|"0"=>{if from!=to {let duration=seconds(crate::pt::spatial::distance(&stops[from as usize],&stops[to as usize],Coordinates::Geographic)/walking_speed)?;footpaths.push((from,to,duration));}},
             "2" if from==to => stops[from as usize].transfer_buffer=seconds(row.min_transfer_time.parse()?)?,
             _=>bail!("transfer type {} between {} and {} is not supported; scoped/minimum-time rules across distinct stops need a richer transfer model",row.transfer_type,row.from_stop_id,row.to_stop_id),
         }Ok(())

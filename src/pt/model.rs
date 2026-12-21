@@ -1,5 +1,5 @@
 //! Defines source-neutral import records and the validated compact timetable consumed by routing.
-use crate::time::{NEVER, Time};
+use crate::pt::time::{NEVER, Time};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 pub type StopId = u32;

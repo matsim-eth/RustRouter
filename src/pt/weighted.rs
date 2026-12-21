@@ -1,11 +1,11 @@
 //! Searches time/cost frontiers by boarding round; weighted costs never reuse arrival-only dominance.
-use crate::{
+use crate::pt::{
     cost::CostModel,
     model::*,
     routing::{Journey, Leg, Statistics},
     time::{NEVER, Time},
 };
-use crate::{
+use crate::pt::{
     local_search::ConnectionScan,
     sparse_rows::{Row, SparseRows},
 };
@@ -79,9 +79,9 @@ pub struct Workspace {
     arena: Vec<Path>,
     targets: SparseRows<(usize, Time, u32)>,
     scan: ConnectionScan,
-    temporal: crate::temporal_reachability::Workspace,
+    temporal: crate::pt::temporal_reachability::Workspace,
     history: SparseRows<History>,
-    bounds: crate::search_index::BoundWorkspace,
+    bounds: crate::pt::search_index::BoundWorkspace,
 }
 /// Allocation diagnostics exclude the shared timetable and immutable cost indexes.
 #[derive(Debug, Clone, Serialize)]
@@ -210,8 +210,8 @@ fn cannot_finish(
     cost: f64,
     stop: StopId,
     best: Option<f64>,
-    bounds: &crate::search_index::BoundWorkspace,
-    regional: Option<&crate::regional_bounds::RegionalBounds>,
+    bounds: &crate::pt::search_index::BoundWorkspace,
+    regional: Option<&crate::pt::regional_bounds::RegionalBounds>,
 ) -> bool {
     let lower = bounds.get_regional(stop, regional);
     !lower.is_finite() || best.is_some_and(|b| exceeds_bound(cost + lower, b))
@@ -760,7 +760,7 @@ mod activation_tests {
     use super::*;
     #[test]
     fn a_probe_can_resume_at_both_kinds_of_checkpoint() {
-        use crate::{config::Preprocessing, cost::Costs, preprocess};
+        use crate::pt::{config::Preprocessing, cost::Costs, preprocess};
         let trips = [(0, 1, 0, 100), (0, 1, 1, 80), (1, 2, 120, 200)]
             .into_iter()
             .enumerate()

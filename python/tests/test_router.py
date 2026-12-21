@@ -13,6 +13,15 @@ CONFIG = Path(__file__).resolve().parents[2] / "examples" / "interop" / "router.
 
 
 class RouterTests(unittest.TestCase):
+    def test_mode_packages_preserve_existing_imports(self):
+        from multimodal_router import car, pt
+        from multimodal_router.router import Router as LegacyRouter
+
+        self.assertIs(Router, pt.Router)
+        self.assertIs(LegacyRouter, pt.Router)
+        self.assertIs(AsyncRouter, pt.AsyncRouter)
+        self.assertFalse(hasattr(car, "Router"))
+
     def test_coordinate_policy_config_override_and_validation(self):
         with tempfile.TemporaryDirectory() as directory:
             p = Path(directory)

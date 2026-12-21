@@ -1,5 +1,5 @@
 //! Shares boarding/continuation indices and merges only boardable trips in canonical connection order.
-use crate::{model::*, time::Time};
+use crate::pt::{model::*, time::Time};
 use std::{cmp::Reverse, collections::BinaryHeap};
 const NONE: u32 = u32::MAX;
 

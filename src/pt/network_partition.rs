@@ -1,5 +1,5 @@
 //! Refines geographic bisections using service frequency and walking connectivity, preserving balance.
-use crate::model::Timetable;
+use crate::pt::model::Timetable;
 pub(crate) struct NetworkPartition {
     edges: Vec<Vec<(usize, u64)>>,
     membership: Vec<u8>,

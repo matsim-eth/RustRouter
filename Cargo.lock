@@ -673,11 +673,8 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "multimodal-matsim-router",
- "quick-xml",
- "rstar",
  "serde",
  "serde_json",
- "toml",
 ]
 
 [[package]]

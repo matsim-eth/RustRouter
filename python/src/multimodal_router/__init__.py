@@ -1,5 +1,6 @@
-"""Routes through the shared Rust engine, releasing Python's GIL during native calls."""
+"""Routing clients grouped by transport mode, with the original PT entry point."""
 
-from .router import Router
+from . import car, pt
+from .pt import Router
 
-__all__ = ["Router"]
+__all__ = ["Router", "car", "pt"]

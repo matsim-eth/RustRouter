@@ -1,5 +1,5 @@
 //! Runs exact bounded-boarding connection scans with walking closure and reusable request-local labels.
-use crate::{
+use crate::pt::{
     model::*,
     time::{NEVER, Time},
 };

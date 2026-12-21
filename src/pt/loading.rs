@@ -1,12 +1,12 @@
 //! Resolves client inputs and MATSim XML settings without putting host configuration in the algorithm.
-use anyhow::{Context, Result, bail, ensure};
-use multimodal_matsim_router::{
+use crate::pt::{
     config::{Cache, Config, Execution, Input, Objective, Preprocessing, Routing},
     cost::{Costs, ModeTransfer},
     engine::Engine,
     model::Coordinates,
     preprocess, readers, spatial, time,
 };
+use anyhow::{Context, Result, bail, ensure};
 use quick_xml::{Reader, events::Event};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -15,6 +15,7 @@ use std::{
     path::Path,
 };
 
+/// Select the local input type or inspect its extension and XML root.
 #[derive(Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Format {
@@ -26,10 +27,11 @@ pub enum Format {
     Gtfs,
     Binary,
 }
+/// Walking, stop search and coordinate policy parameters for the prepared router.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
-    pub policy: multimodal_matsim_router::coordinate_routing::Policy,
+    pub policy: crate::pt::coordinate_routing::Policy,
     pub search_radius_m: f64,
     pub extension_radius_m: f64,
     pub direct_walk_factor: f64,
@@ -276,9 +278,9 @@ fn matsim(path: &Path) -> Result<(Config, Settings)> {
         cache: Cache::default(),
     };
     let native = module(&x, "swissRustRouting");
-    let defaults = multimodal_matsim_router::coordinate_routing::Policy::default();
+    let defaults = crate::pt::coordinate_routing::Policy::default();
     let settings = Settings {
-        policy: multimodal_matsim_router::coordinate_routing::Policy {
+        policy: crate::pt::coordinate_routing::Policy {
             work_budget: native
                 .get("coordinateWorkBudget")
                 .map_or(Ok(defaults.work_budget), |v| v.parse())?,
@@ -384,8 +386,7 @@ fn merge(base: &mut toml::Value, patch: toml::Value) {
         (a, b) => *a = b,
     }
 }
-pub fn load(path: &str, format: Format, parameters: Value) -> Result<(Config, Settings, bool)> {
-    let path = Path::new(path);
+pub fn load(path: &Path, format: Format, parameters: Value) -> Result<(Config, Settings, bool)> {
     let mut p = parameters.as_object().cloned().unwrap_or_default();
     ensure!(
         parameters.is_null() || parameters.is_object(),
@@ -511,9 +512,14 @@ pub fn load(path: &str, format: Format, parameters: Value) -> Result<(Config, Se
 }
 
 /// Reproduce MATSim stop-pair walking/minimum times without route-stop transfer expansion.
-pub fn engine(config: &Config, matsim: bool, self_times: &StopTimes) -> Result<Engine> {
+pub fn engine(
+    config: &Config,
+    matsim: bool,
+    self_times: &StopTimes,
+    pool: std::sync::Arc<rayon::ThreadPool>,
+) -> Result<Engine> {
     if !matsim {
-        return Engine::load(config);
+        return Engine::load_in(config, pool);
     }
     let Input::Matsim { path, coordinates } = &config.input else {
         bail!("MATSim config must provide a schedule");
@@ -557,7 +563,7 @@ pub fn engine(config: &Config, matsim: bool, self_times: &StopTimes) -> Result<E
         use_explicit_transfers: true,
         ..config.preprocessing.clone()
     };
-    Engine::from_timetable(config, preprocess::prepare(raw, &settings)?)
+    Engine::from_timetable_in(config, preprocess::prepare(raw, &settings)?, pool)
 }
 pub type StopTimes = HashMap<String, f64>;
 pub fn schedule_options(path: &Path) -> Result<(StopTimes, StopTimes, StopTimes)> {

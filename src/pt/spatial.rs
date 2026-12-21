@@ -1,5 +1,5 @@
 //! Computes correct metric distances and indexes stop coordinates for bounded walking-neighbor searches.
-use crate::model::{Coordinates, Stop};
+use crate::pt::model::{Coordinates, Stop};
 use rstar::RTree;
 const EARTH: f64 = 6_371_008.8;
 pub fn point(stop: &Stop, coordinates: Coordinates) -> [f64; 3] {
