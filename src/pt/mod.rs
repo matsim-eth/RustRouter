@@ -17,6 +17,8 @@ pub mod weighted;
 pub mod work_history;
 
 mod endpoints;
+mod events;
+mod hint;
 mod loading;
 mod local_search;
 mod network_partition;

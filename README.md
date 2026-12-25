@@ -309,3 +309,11 @@ Large-timetable searches now use sparse workspaces, indexed activation of boarda
 geographic-cell potentials and temporal rejection of difficult no-path requests. Cells never clip
 journeys to a city. See [large-scenario routing](docs/large_scenario_optimizations.md) for correctness,
 memory costs, configuration switches and the concurrent coordinate-benchmark tool.
+
+### Scheduled event profiles for repeated weighted searches
+
+For unlimited work searches, set `routing.search.event_profiles` to `"compact"` or `"fine"` and keep `destination_bounds = true` and `regional_bound_cells > 0`. The standalone default `"off"` avoids extra preprocessing. For coordinate routing, also set `stop_search.policy.work_budget = 0` in the host options. A finite work budget keeps the original probe and fallback policy.
+
+The reverse scan stores a lower bound on remaining disutility for each scheduled arrival and destination region. Compact uses one byte per arrival per region, fine uses two. Both round down and reserve the largest code for unreachable states. A saturated finite estimate remains finite. The forward search still prices full journeys with the configured walking, waiting, vehicle and transfer coefficients. An unsuccessful trial expands its ceiling and can repeat without a ceiling. Rebuild the cost model if coefficients or timetable change. The memory estimate returned by `weighted_index_summary` includes the table, excluding temporary preprocessing buffers.
+
+Native callers may pass inclusive pairs of first and last connection IDs to `Router::route_coordinates_with_hint`. Reuse only with the same timetable. The router rechecks the endpoint stop candidates, boarding clocks, transfer rules and horizon at each radius and computes the trial ceiling using the current costs. The output always comes from the route search.

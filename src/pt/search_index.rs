@@ -61,7 +61,7 @@ pub(crate) struct BoundWorkspace {
     settled: Vec<bool>,
     touched: Vec<usize>,
     limit: f64,
-    regional_targets: Vec<(usize, f64)>,
+    pub(crate) regional_targets: Vec<(usize, f64)>,
     heap: BinaryHeap<QueueEntry>,
 }
 impl BoundWorkspace {

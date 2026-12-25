@@ -1,7 +1,7 @@
 //! Checks weighted search against exhaustive journey enumeration, including mode memory and dwell.
 use multimodal_matsim_router::{
     config::Preprocessing,
-    cost::{CostModel, Costs, ModeTransfer, SearchOptions},
+    cost::{CostModel, Costs, EventProfiles, ModeTransfer, SearchOptions},
     model::*,
     preprocess,
     weighted::{self, Endpoint, Query, Workspace},
@@ -285,6 +285,26 @@ fn generated_timetables_match_exhaustive_weighted_paths() {
             duration: 6000,
         });
         let expected = brute(&t, &q, &c);
+        for format in [EventProfiles::Compact, EventProfiles::Fine] {
+            let index = CostModel::with_search_options(
+                &t,
+                &c,
+                SearchOptions {
+                    event_profiles: format,
+                    regional_bound_cells: 2,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let cost = weighted::route(&t, &q, &index, &mut workspace)
+                .unwrap()
+                .map(|r| r.journey.generalized_cost.unwrap());
+            match (expected, cost) {
+                (Some(a), Some(b)) if (a - b).abs() < 1e-10 => {}
+                (None, None) => {}
+                _ => panic!("profile {format:?} case {case}: {expected:?} vs {cost:?}"),
+            }
+        }
         for flags in 0..2048 {
             let options = SearchOptions {
                 local_bound_settlements: if flags & 1024 != 0 { 1 } else { 0 },
@@ -293,6 +313,7 @@ fn generated_timetables_match_exhaustive_weighted_paths() {
                 local_connections: flags & 16 != 0,
                 local_bounds: flags & 32 != 0,
                 temporal_pruning: flags & 128 != 0,
+                event_profiles: Default::default(),
                 regional_bound_cells: if flags & 64 != 0 { 2 } else { 0 },
                 destination_bounds: flags & 1 != 0,
                 cross_round_dominance: flags & 2 != 0,

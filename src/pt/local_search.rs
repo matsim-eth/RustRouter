@@ -76,6 +76,11 @@ impl LocalIndex {
             incoming,
         }
     }
+    pub fn first_boarding(&self, t: &Timetable, stop: usize, ready: Time) -> Option<u32> {
+        let ids = &self.boardings[self.boarding_offsets[stop]..self.boarding_offsets[stop + 1]];
+        ids.get(ids.partition_point(|&id| t.connections[id as usize].departure < ready))
+            .copied()
+    }
     pub fn boardings(&self, t: &Timetable, stop: usize, earliest: Time, horizon: Time) -> &[u32] {
         let ids = &self.boardings[self.boarding_offsets[stop]..self.boarding_offsets[stop + 1]];
         let first = ids.partition_point(|&i| t.connections[i as usize].departure < earliest);

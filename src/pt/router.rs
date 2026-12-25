@@ -77,6 +77,18 @@ impl Router {
         destination: [f64; 2],
         departure: time::Time,
     ) -> Result<Option<ResultJourney>> {
+        self.route_coordinates_with_hint(origin, destination, departure, &[])
+    }
+    /// Use prior rides [first connection, last connection] as an optional
+    /// search hint. Both indices are inclusive. Reprice against the current
+    /// timetable, stops and costs. Invalid and missed rides are harmless.
+    pub fn route_coordinates_with_hint(
+        &self,
+        origin: [f64; 2],
+        destination: [f64; 2],
+        departure: time::Time,
+        rides: &[[u32; 2]],
+    ) -> Result<Option<ResultJourney>> {
         ensure!(departure != time::NEVER, "invalid departure time");
         self.endpoints.route(
             &self.engine,
@@ -85,6 +97,7 @@ impl Router {
             origin,
             destination,
             departure,
+            rides,
         )
     }
 }

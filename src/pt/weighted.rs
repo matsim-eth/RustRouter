@@ -285,13 +285,55 @@ pub(crate) fn route_with_probe(
     limit: usize,
     extension: Option<Extension<'_>>,
 ) -> Result<SearchOutcome> {
+    route_seeded(t, q, m, w, limit, extension, &[])
+}
+
+/// A hint supplies a trial ceiling only. Reconstruct the actual optimum even if
+/// the old ride is feasible. Work-limited callers keep the original search order.
+pub(crate) fn route_seeded(
+    t: &Timetable,
+    q: &Query,
+    m: &CostModel,
+    w: &mut Workspace,
+    limit: usize,
+    extension: Option<Extension<'_>>,
+    rides: &[[u32; 2]],
+) -> Result<SearchOutcome> {
     debug_assert!(extension.is_none_or(|(full, _)| full > limit));
     let mut budget = Budget {
         limit,
         extension,
         reached: false,
     };
-    let result = search(t, q, m, w, &mut budget);
+    let mut trial = Trial {
+        ceiling: f64::INFINITY,
+        first: true,
+        rides,
+    };
+    let mut result = search(t, q, m, w, &mut budget, &mut trial);
+    // A speculative ceiling can only be used if the returned journey fits.
+    // Preserve errors. An empty trial is never evidence of unreachability.
+    for widen in [true, false] {
+        if !trial.ceiling.is_finite()
+            || match &result {
+                Err(_) => true,
+                Ok(Some(r)) => r
+                    .journey
+                    .generalized_cost
+                    .is_some_and(|cost| cost <= trial.ceiling),
+                Ok(None) => false,
+            }
+        {
+            break;
+        }
+        trial.first = false;
+        trial.ceiling = if widen {
+            trial.ceiling * 1.7 + 0.35
+        } else {
+            f64::INFINITY
+        };
+        result = search(t, q, m, w, &mut budget, &mut trial);
+    }
     let reached = budget.reached;
     w.recycle();
     let mut journey = result?;
@@ -303,12 +345,19 @@ pub(crate) fn route_with_probe(
         budget_reached: reached,
     })
 }
+struct Trial<'a> {
+    ceiling: f64,
+    first: bool,
+    rides: &'a [[u32; 2]],
+}
+
 fn search(
     t: &Timetable,
     q: &Query,
     m: &CostModel,
     w: &mut Workspace,
     budget: &mut Budget,
+    trial: &mut Trial,
 ) -> Result<Option<ResultJourney>> {
     ensure!(
         m.trip_modes.len() == t.trips.len(),
@@ -395,6 +444,44 @@ fn search(
     }
     let start = t.connections.partition_point(|c| c.departure < q.departure);
     let mut best: Option<Best> = None;
+    let events = budget.limit == 0 && m.events.enabled();
+    if trial.first && budget.limit == 0 {
+        if !trial.rides.is_empty() {
+            trial.ceiling =
+                super::hint::price(t, q, m, trial.rides, horizon).unwrap_or(f64::INFINITY);
+        }
+        if events && !trial.ceiling.is_finite() {
+            let mut initial = f64::INFINITY;
+            for a in &q.access {
+                let ready = q.departure.saturating_add(a.duration);
+                if ready > horizon {
+                    continue;
+                }
+                for &id in m.index.local.boardings(t, a.stop as usize, ready, horizon) {
+                    let c = &t.connections[id as usize];
+                    let rate = m.rates[m.trip_modes[c.trip as usize]];
+                    let b = ready.max(c.boarding_arrival);
+                    let cost = a.duration as f64 * m.walk
+                        + (b - ready) as f64 * m.wait
+                        + (c.arrival - b) as f64 * rate;
+                    initial =
+                        initial.min(cost + m.events.lower(id as usize, &w.bounds.regional_targets));
+                }
+            }
+            if !initial.is_finite() {
+                return Ok(None);
+            }
+            trial.ceiling = initial + 0.60;
+        }
+    }
+    let seed = trial.ceiling;
+    let ceiling = |b: &Option<Best>| {
+        if seed.is_finite() {
+            Some(b.as_ref().map_or(seed, |x| seed.min(x.0)))
+        } else {
+            b.as_ref().map(|x| x.0)
+        }
+    };
     let mut checked_temporal = false;
     'rounds: for round in 1..=q.max_boardings {
         stats.boarding_rounds = round;
@@ -437,7 +524,7 @@ fn search(
                     stats.transfers_considered += 1;
                     let time = label.time.saturating_add(duration);
                     let cost = label.cost + duration as f64 * m.walk;
-                    if time > horizon || best.as_ref().is_some_and(|b| exceeds_bound(cost, b.0)) {
+                    if time > horizon || ceiling(&best).is_some_and(|b| exceeds_bound(cost, b)) {
                         if m.search.sorted_transfers {
                             stats.transfers_pruned += transfers.len() - position;
                             break;
@@ -448,7 +535,7 @@ fn search(
                     if cannot_finish(
                         cost,
                         to,
-                        best.as_ref().map(|b| b.0),
+                        ceiling(&best),
                         &w.bounds,
                         m.index.regional.as_ref(),
                     ) {
@@ -471,7 +558,7 @@ fn search(
                         if cannot_finish(
                             lower,
                             to,
-                            best.as_ref().map(|b| b.0),
+                            ceiling(&best),
                             &w.bounds,
                             m.index.regional.as_ref(),
                         ) {
@@ -511,8 +598,19 @@ fn search(
                         .filter_map(|label| {
                             departure_limit(
                                 label.time,
-                                label.cost,
-                                best.as_ref().map(|b| b.0),
+                                if events {
+                                    label.cost
+                                        + w.bounds
+                                            .get_regional(stop as u32, m.index.regional.as_ref())
+                                        + if round > 1 && !m.dynamic {
+                                            m.index.minimum_change(stop as u32, label.mode)
+                                        } else {
+                                            0.
+                                        }
+                                } else {
+                                    label.cost
+                                },
+                                ceiling(&best),
                                 m.min_time_rate,
                                 horizon,
                             )
@@ -522,6 +620,32 @@ fn search(
                         continue;
                     };
                     for &id in m.index.local.boardings(t, stop, earliest, latest) {
+                        if events && let Some(limit) = ceiling(&best) {
+                            let c = &t.connections[id as usize];
+                            let tail = m.events.lower(id as usize, &w.bounds.regional_targets);
+                            let mode = m.trip_modes[c.trip as usize];
+                            if !w.ready[stop].iter().any(|label| {
+                                if label.time > c.departure {
+                                    return false;
+                                }
+                                let b = label.time.max(c.boarding_arrival);
+                                let transfer = if round == 1 || m.dynamic {
+                                    0.
+                                } else {
+                                    m.transfer(label.mode, mode)
+                                };
+                                !exceeds_bound(
+                                    label.cost
+                                        + (b - label.time) as f64 * m.wait
+                                        + (c.arrival - b) as f64 * m.rates[mode]
+                                        + transfer
+                                        + tail,
+                                    limit,
+                                )
+                            }) {
+                                continue;
+                            }
+                        }
                         w.scan
                             .activate(t.connections[id as usize].trip as usize, id);
                     }
@@ -541,9 +665,8 @@ fn search(
                 break;
             }
             // Every elapsed millisecond has at least this nonnegative cost, irrespective of mode.
-            if best
-                .as_ref()
-                .is_some_and(|b| m.min_time_rate * (c.departure - q.departure) as f64 > b.0)
+            if ceiling(&best)
+                .is_some_and(|b| m.min_time_rate * (c.departure - q.departure) as f64 > b)
             {
                 break;
             }
@@ -563,7 +686,14 @@ fn search(
             if c.arrival > horizon {
                 continue;
             }
-            let lower = w.bounds.get_regional(c.to, m.index.regional.as_ref());
+            let lower = w
+                .bounds
+                .get_regional(c.to, m.index.regional.as_ref())
+                .max(if events {
+                    m.events.lower(id, &w.bounds.regional_targets)
+                } else {
+                    0.
+                });
             if !lower.is_finite() {
                 stats.connections_pruned += 1;
                 w.rides[c.trip as usize].clear();
@@ -573,10 +703,8 @@ fn search(
             let rate = m.rates[mode];
             let rides = &mut w.rides[c.trip as usize];
             // All riders share this connection's destination bound and incumbent.
-            let too_costly = |cost: f64| {
-                best.as_ref()
-                    .is_some_and(|b| exceeds_bound(cost + lower, b.0))
-            };
+            let too_costly =
+                |cost: f64| ceiling(&best).is_some_and(|b| exceeds_bound(cost + lower, b));
             let before = rides.len();
             rides.retain_mut(|ride| {
                 ride.label.cost += (c.arrival - ride.label.time) as f64 * rate;
@@ -649,7 +777,7 @@ fn search(
             for j in 0..w.rides[c.trip as usize].len() {
                 let ride = w.rides[c.trip as usize][j];
                 let mut label = ride.label;
-                if best.as_ref().is_some_and(|b| label.cost > b.0) {
+                if ceiling(&best).is_some_and(|b| label.cost > b) {
                     continue;
                 }
                 if m.search.cross_round_dominance

@@ -65,6 +65,9 @@ temporal_pruning = true
 # transfer_blocks adds cells * block_count * 4 plus modes * block_count * 4 bytes,
 # where block_count is the sum of ceil(outgoing transfers / 16) over stops.
 regional_bound_cells = 128
+# Optional timetable profiles for unlimited weighted searches. off, compact (1 byte),
+# or fine (2 bytes) per connection per region. Rebuild when costs change.
+event_profiles = "off"
 # Exact weighted-search accelerations; disable individually for differential tests.
 # Build a shared optimistic cost graph and compute reverse destination bounds per query.
 # Bound computation is included in query timing. Shared regional potentials cache no routes.

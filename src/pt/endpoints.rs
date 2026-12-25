@@ -30,6 +30,7 @@ impl Index {
             .expect("validated stop durations"),
         }
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn route(
         &self,
         engine: &Engine,
@@ -38,6 +39,7 @@ impl Index {
         origin: [f64; 2],
         destination: [f64; 2],
         departure: time::Time,
+        rides: &[[u32; 2]],
     ) -> Result<Option<ResultJourney>> {
         let q = crate::pt::coordinate_routing::Request {
             origin,
@@ -53,13 +55,14 @@ impl Index {
         };
         let costs = engine.cost_model()?;
         WORKSPACE.with(|w| {
-            Ok(crate::pt::coordinate_routing::route(
+            Ok(crate::pt::coordinate_routing::route_seeded(
                 &engine.timetable,
                 &self.spatial,
                 costs,
                 &q,
                 settings.policy,
                 &mut w.borrow_mut(),
+                rides,
             )?
             .journey)
         })

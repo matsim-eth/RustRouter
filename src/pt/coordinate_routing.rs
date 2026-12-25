@@ -105,6 +105,17 @@ pub fn route(
     policy: Policy,
     w: &mut Workspace,
 ) -> Result<Outcome> {
+    route_seeded(t, index, costs, q, policy, w, &[])
+}
+pub(crate) fn route_seeded(
+    t: &Timetable,
+    index: &CoordinateIndex,
+    costs: &CostModel,
+    q: &Request,
+    policy: Policy,
+    w: &mut Workspace,
+    rides: &[[u32; 2]],
+) -> Result<Outcome> {
     policy.validate()?;
     let mut radius = q.radius;
     let mut attempts = 0;
@@ -144,7 +155,7 @@ pub fn route(
                 Some((policy.work_budget, &accept)),
             )?
         } else {
-            weighted::route_with_budget(t, &query, costs, w, budget)?
+            weighted::route_seeded(t, &query, costs, w, budget, None, rides)?
         };
         incomplete |= outcome.budget_reached;
         if let Some(result) = outcome.journey {
