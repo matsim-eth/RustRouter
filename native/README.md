@@ -4,7 +4,11 @@
 These are deployment inputs; Rust is not required to load them. Each platform's
 `build.properties` records the exact source commit and SHA-256. Both implement the
 relocated `ch_cmdp.routing.rustRouting.NativePtRouter` entry points, including the
-bounded retained-workspace fix.
+bounded retained-workspace fix. Both binaries now use source commit
+7e756da0088b30afd0a2523a4619b87091f9dbe5 with scheduled-arrival profiles.
+The Eqasim host selects compact profiles and unrestricted coordinate searches by
+default. The standalone Rust configuration retains its own explicit options.
+Profiles add shared index memory and are not a hard query-memory limit.
 
 The Windows x64 MSVC library was exercised with the Eqasim JNI routing and
 adaptive timetable tests. The Linux x64 library was cross-compiled for glibc
